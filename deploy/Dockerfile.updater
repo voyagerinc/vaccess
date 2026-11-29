@@ -1,0 +1,6 @@
+FROM docker:27-cli
+RUN apk add --no-cache git python3 docker-cli-compose
+WORKDIR /app
+COPY deploy/updater/server.py /app/server.py
+EXPOSE 5190
+CMD ["python3", "/app/server.py"]

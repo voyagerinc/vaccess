@@ -37,6 +37,7 @@ services:
       Voyager__BootstrapAdminEmail: ${VOYAGER_ADMIN_EMAIL:-}
       Voyager__BootstrapAdminPassword: ${VOYAGER_ADMIN_PASSWORD:-}
       Voyager__BootstrapOrganizationName: ${VOYAGER_ORG_NAME:-Voyager}
+      Voyager__UpdaterUrl: http://updater:5190
       Cors__AllowedOrigins__0: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
       Cors__AllowedOrigins__1: http://localhost:3000
     ports:
@@ -70,6 +71,19 @@ services:
       - control-api
     ports:
       - "127.0.0.1:${PORTAL_HOST_PORT:-3100}:3000"
+
+  updater:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.updater
+    restart: unless-stopped
+    environment:
+      VOYAGER_REPO_DIR: /repo
+      COMPOSE_PROJECT_NAME: deploy
+      UPDATER_SECRET: ${VOYAGER_RELAY_SECRET:-Voyager-Relay-HMAC-Secret-Change-In-Prod-2026!}
+    volumes:
+      - ..:/repo
+      - /var/run/docker.sock:/var/run/docker.sock
 
   caddy:
     image: caddy:2-alpine

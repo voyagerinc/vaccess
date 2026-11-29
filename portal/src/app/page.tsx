@@ -78,6 +78,17 @@ export default function VoyagerAdminPortal() {
   const [auditEvents, setAuditEvents] = useState<AuditEventDto[]>([]);
   const [connectionEvents, setConnectionEvents] = useState<ConnectionEventDto[]>([]);
   const [health, setHealth] = useState<SystemHealthDto | null>(null);
+  const [deployStatus, setDeployStatus] = useState<{
+    available: boolean;
+    status: string;
+    currentCommit?: string;
+    lastAction?: string;
+    startedAt?: string;
+    finishedAt?: string;
+    exitCode?: number | null;
+    logs: string[];
+  } | null>(null);
+  const [deployPolling, setDeployPolling] = useState(false);
 
   // Action forms
   const [newTokenLabel, setNewTokenLabel] = useState("Windows Server Onboarding");
@@ -150,6 +161,22 @@ export default function VoyagerAdminPortal() {
       } catch {
         setIssuedLicenses([]);
       }
+
+      try {
+        const dep = await apiRequest<{
+          available: boolean;
+          status: string;
+          currentCommit?: string;
+          lastAction?: string;
+          startedAt?: string;
+          finishedAt?: string;
+          exitCode?: number | null;
+          logs: string[];
+        }>("/api/system/deploy-status", {}, token);
+        setDeployStatus(dep);
+      } catch {
+        setDeployStatus(null);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load data");
     }
@@ -158,6 +185,47 @@ export default function VoyagerAdminPortal() {
   useEffect(() => {
     if (token) loadDashboardData();
   }, [token, loadDashboardData]);
+
+  useEffect(() => {
+    if (!deployPolling || !token) return;
+    const id = setInterval(async () => {
+      try {
+        const dep = await apiRequest<{
+          available: boolean;
+          status: string;
+          currentCommit?: string;
+          lastAction?: string;
+          startedAt?: string;
+          finishedAt?: string;
+          exitCode?: number | null;
+          logs: string[];
+        }>("/api/system/deploy-status", {}, token);
+        setDeployStatus(dep);
+        if (dep.status !== "Running") {
+          setDeployPolling(false);
+          await loadDashboardData();
+        }
+      } catch {
+        // control-api may briefly restart during deployment; keep polling
+      }
+    }, 3000);
+    return () => clearInterval(id);
+  }, [deployPolling, token, loadDashboardData]);
+
+  async function handleTriggerDeploy(action: "deploy-update" | "deploy-restart") {
+    setError(null);
+    try {
+      await apiRequest(`/api/system/${action}`, { method: "POST" }, token);
+      setNotice(
+        action === "deploy-update"
+          ? "Triggered git pull & service rebuild. Containers will restart shortly."
+          : "Triggered service restart."
+      );
+      setDeployPolling(true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to trigger server action");
+    }
+  }
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1440,6 +1508,62 @@ export default function VoyagerAdminPortal() {
                 </div>
               ))}
             </div>
+
+            {deployStatus && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold">
+                      Sysadmin Server Control (Git Pull &amp; Service Restart)
+                    </h3>
+                    <div className="text-xs text-slate-400 mt-1">
+                      Current Commit:{" "}
+                      <code className="text-sky-300">
+                        {deployStatus.currentCommit || "unknown"}
+                      </code>{" "}
+                      · Status:{" "}
+                      <span
+                        className={
+                          deployStatus.status === "Completed"
+                            ? "text-emerald-400 font-semibold"
+                            : deployStatus.status === "Failed"
+                            ? "text-red-400 font-semibold"
+                            : deployStatus.status === "Running" || deployPolling
+                            ? "text-amber-400 font-semibold"
+                            : "text-slate-300"
+                        }
+                      >
+                        {deployPolling && deployStatus.status !== "Running"
+                          ? "Restarting..."
+                          : deployStatus.status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => handleTriggerDeploy("deploy-update")}
+                      disabled={!deployStatus.available || deployPolling}
+                      className="rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      Pull from GitHub &amp; Restart Services
+                    </button>
+                    <button
+                      onClick={() => handleTriggerDeploy("deploy-restart")}
+                      disabled={!deployStatus.available || deployPolling}
+                      className="rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-slate-200"
+                    >
+                      Restart Services Only
+                    </button>
+                  </div>
+                </div>
+
+                {deployStatus.logs && deployStatus.logs.length > 0 && (
+                  <pre className="max-h-64 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 text-[11px] font-mono text-slate-300 whitespace-pre-wrap">
+                    {deployStatus.logs.join("\n")}
+                  </pre>
+                )}
+              </div>
+            )}
           </div>
         )}
       </main>

@@ -80,6 +80,7 @@ builder.Services.AddScoped<SystemHealthService>();
 builder.Services.AddScoped<DemoSeedService>();
 builder.Services.AddHostedService<DeviceHealthMonitorService>();
 
+builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();

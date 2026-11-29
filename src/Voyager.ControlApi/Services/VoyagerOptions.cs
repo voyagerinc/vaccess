@@ -16,4 +16,5 @@ public sealed class VoyagerOptions
     public string? BootstrapAdminEmail { get; set; }
     public string? BootstrapAdminPassword { get; set; }
     public string BootstrapOrganizationName { get; set; } = "Voyager";
+    public string? UpdaterUrl { get; set; }
 }
