@@ -242,6 +242,9 @@ public partial class MainWindow : Window
 
     private void ApplyDeviceFilter()
     {
+        if (!IsLoaded || DeviceSearchBox is null || StatusFilterCombo is null || DevicesListView is null)
+            return;
+
         var search = DeviceSearchBox.Text?.Trim() ?? "";
         var statusFilter = (StatusFilterCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "All Statuses";
 
@@ -503,6 +506,7 @@ public partial class MainWindow : Window
 
     private void AutoStartCheck_Changed(object sender, RoutedEventArgs e)
     {
+        if (!IsLoaded) return;
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true);
