@@ -1,0 +1,208 @@
+using Voyager.Shared.Models;
+
+namespace Voyager.ControlApi.Data;
+
+public sealed class OrganizationEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = string.Empty;
+    public string Status { get; set; } = "Active";
+    public LicensePlan Plan { get; set; } = LicensePlan.FreeTrial;
+    public int SubnetThirdOctet { get; set; }
+    public int NextHostOctet { get; set; } = 10;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public string SubnetCidr => $"100.64.{SubnetThirdOctet}.0/24";
+}
+
+public sealed class UserEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Email { get; set; } = string.Empty;
+    public string NormalizedEmail { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public bool MfaEnabled { get; set; }
+    public string? MfaSecretBase32 { get; set; }
+    public string RecoveryCodesJson { get; set; } = "[]";
+    public string? PasswordResetTokenHash { get; set; }
+    public DateTimeOffset? PasswordResetExpiresAt { get; set; }
+    public string Status { get; set; } = "Active";
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class MembershipEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public Guid UserId { get; set; }
+    public OrganizationRole Role { get; set; } = OrganizationRole.StandardUser;
+    public string Status { get; set; } = "Active";
+    public DateTimeOffset JoinedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class RefreshSessionEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public Guid OrganizationId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public string DeviceInfo { get; set; } = string.Empty;
+    public string IpAddress { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+public sealed class DeviceEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public string Hostname { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string OsVersion { get; set; } = string.Empty;
+    public string AgentVersion { get; set; } = "1.0.0";
+    public string HardwareFingerprint { get; set; } = string.Empty;
+    public string DeviceSecretHash { get; set; } = string.Empty;
+    public DeviceStatus Status { get; set; } = DeviceStatus.Pending;
+    public string PrivateOverlayIp { get; set; } = string.Empty;
+    public string? PublicEndpoint { get; set; }
+    public string? LocalEndpoint { get; set; }
+    public string? NatType { get; set; }
+    public ConnectionType ConnectionType { get; set; } = ConnectionType.None;
+    public int? LatencyMs { get; set; }
+    public DateTimeOffset? LastSeen { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public string TagsJson { get; set; } = "[]";
+}
+
+public sealed class DeviceIdentityEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid DeviceId { get; set; }
+    public string WireGuardPublicKey { get; set; } = string.Empty;
+    public string EnrollmentStatus { get; set; } = "Pending";
+    public int KeyVersion { get; set; } = 1;
+    public DateTimeOffset RotatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class EnrollmentTokenEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public string TokenPreview { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public bool AutoApprove { get; set; }
+    public int MaxUses { get; set; } = 5;
+    public int UsesCount { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class AccessPolicyEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public bool IsEnabled { get; set; } = true;
+    public string AllowedUserIdsJson { get; set; } = "[]";
+    public string AllowedDeviceIdsJson { get; set; } = "[]";
+    public string AllowedTagsJson { get; set; } = "[]";
+    public bool AllowRdp { get; set; } = true;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class LicenseEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public LicensePlan Plan { get; set; } = LicensePlan.FreeTrial;
+    public LicenseStatus Status { get; set; } = LicenseStatus.Trial;
+    public int DeviceLimit { get; set; } = 5;
+    public DateTimeOffset StartsAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddDays(14);
+    public int OfflineGraceHours { get; set; } = 72;
+    public string LicenseKeyHash { get; set; } = string.Empty;
+    public string MaskedKey { get; set; } = "VOY-TRIAL-****";
+    public bool AllowAuditExport { get; set; } = true;
+    public bool AllowRelayFallback { get; set; } = true;
+    public bool AllowSelfHosted { get; set; }
+}
+
+public sealed class ConnectionEventEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public Guid UserId { get; set; }
+    public string UserEmail { get; set; } = string.Empty;
+    public Guid SourceDeviceId { get; set; }
+    public string SourceDeviceName { get; set; } = string.Empty;
+    public Guid TargetDeviceId { get; set; }
+    public string TargetDeviceName { get; set; } = string.Empty;
+    public ConnectionType ConnectionType { get; set; }
+    public string Result { get; set; } = string.Empty;
+    public string? FailureReason { get; set; }
+    public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class AuditEventEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public string ActorEmail { get; set; } = string.Empty;
+    public string Action { get; set; } = string.Empty;
+    public string TargetType { get; set; } = string.Empty;
+    public string TargetId { get; set; } = string.Empty;
+    public string Outcome { get; set; } = string.Empty;
+    public string SourceIp { get; set; } = string.Empty;
+    public string Details { get; set; } = string.Empty;
+    public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class RelayNodeEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = string.Empty;
+    public string Endpoint { get; set; } = string.Empty;
+    public string WebSocketEndpoint { get; set; } = string.Empty;
+    public int ActiveSessions { get; set; }
+    public long BytesRelayed { get; set; }
+    public DateTimeOffset LastHeartbeatUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class IssuedLicenseEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string LicenseKey { get; set; } = string.Empty;
+    public string KeyHash { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerEmail { get; set; } = string.Empty;
+    public LicensePlan Plan { get; set; } = LicensePlan.SmallBusiness;
+    public int DeviceLimit { get; set; } = 25;
+    public int DurationDays { get; set; } = 365;
+    public int OfflineGraceHours { get; set; } = 72;
+    public bool AllowSelfHosted { get; set; }
+    public Guid? TargetOrganizationId { get; set; }
+    public Guid? RedeemedOrganizationId { get; set; }
+    public bool Revoked { get; set; }
+    public string IssuedByEmail { get; set; } = string.Empty;
+    public DateTimeOffset IssuedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? RedeemedAt { get; set; }
+}
+
+public sealed class TunnelSessionEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public Guid SourceDeviceId { get; set; }
+    public Guid TargetDeviceId { get; set; }
+    public string RelayEndpoint { get; set; } = string.Empty;
+    public string RelayWebSocketEndpoint { get; set; } = string.Empty;
+    public string RelayToken { get; set; } = string.Empty;
+    public int TargetRdpPort { get; set; } = 3389;
+    public bool DeliveredToHost { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddMinutes(5);
+}

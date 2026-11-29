@@ -1,0 +1,22 @@
+{$VOYAGER_DOMAIN:vaccess.voyager.co.in} {
+    # Control Plane API, Bootstrap Downloads & Swagger
+    handle /api/* {
+        reverse_proxy control-api:8080
+    }
+    handle /health {
+        reverse_proxy control-api:8080
+    }
+    handle /swagger* {
+        reverse_proxy control-api:8080
+    }
+
+    # Encrypted WebSocket Relay fallback (wss://vaccess.voyager.co.in/relay)
+    handle /relay* {
+        reverse_proxy relay:51822
+    }
+
+    # Next.js Admin Portal
+    handle {
+        reverse_proxy portal:3000
+    }
+}

@@ -1,0 +1,1443 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  Shield,
+  Monitor,
+  Users,
+  Lock,
+  KeyRound,
+  Activity,
+  FileText,
+  Download,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Plus,
+  RefreshCw,
+  LogOut,
+  Server,
+  Copy,
+  Trash2,
+} from "lucide-react";
+import {
+  API_BASE,
+  getApiBase,
+  apiRequest,
+  AuthResponse,
+  DeviceDto,
+  EnrollmentTokenDto,
+  MemberDto,
+  AccessPolicyDto,
+  LicenseDto,
+  IssuedLicenseDto,
+  AuditEventDto,
+  ConnectionEventDto,
+  SystemHealthDto,
+  DEVICE_STATUS_LABELS,
+  ROLE_LABELS,
+  CONNECTION_TYPE_LABELS,
+  LICENSE_PLAN_LABELS,
+  LICENSE_STATUS_LABELS,
+} from "@/lib/api";
+
+type TabKey =
+  | "overview"
+  | "devices"
+  | "users"
+  | "policies"
+  | "licensing"
+  | "audit"
+  | "system";
+
+export default function VoyagerAdminPortal() {
+  const [auth, setAuth] = useState<AuthResponse | null>(null);
+  const [activeOrgId, setActiveOrgId] = useState<string>("");
+  const [tab, setTab] = useState<TabKey>("overview");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Login / Register state
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [email, setEmail] = useState("admin@voyager.local");
+  const [password, setPassword] = useState("VoyagerAdmin!2026");
+  const [fullName, setFullName] = useState("");
+  const [orgName, setOrgName] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [mfaRequired, setMfaRequired] = useState(false);
+
+  // Data state
+  const [devices, setDevices] = useState<DeviceDto[]>([]);
+  const [selectedDevice, setSelectedDevice] = useState<DeviceDto | null>(null);
+  const [deviceSearch, setDeviceSearch] = useState("");
+  const [tokens, setTokens] = useState<EnrollmentTokenDto[]>([]);
+  const [members, setMembers] = useState<MemberDto[]>([]);
+  const [policies, setPolicies] = useState<AccessPolicyDto[]>([]);
+  const [license, setLicense] = useState<LicenseDto | null>(null);
+  const [issuedLicenses, setIssuedLicenses] = useState<IssuedLicenseDto[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEventDto[]>([]);
+  const [connectionEvents, setConnectionEvents] = useState<ConnectionEventDto[]>([]);
+  const [health, setHealth] = useState<SystemHealthDto | null>(null);
+
+  // Action forms
+  const [newTokenLabel, setNewTokenLabel] = useState("Windows Server Onboarding");
+  const [newTokenAutoApprove, setNewTokenAutoApprove] = useState(false);
+  const [createdRawToken, setCreatedRawToken] = useState<string | null>(null);
+
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [inviteRole, setInviteRole] = useState(3);
+
+  const [policyName, setPolicyName] = useState("");
+  const [policyUserId, setPolicyUserId] = useState("");
+  const [policyTag, setPolicyTag] = useState("");
+
+  const [licenseKeyInput, setLicenseKeyInput] = useState("VOY-BIZ-2026-ACME");
+  const [genCustomerName, setGenCustomerName] = useState("");
+  const [genCustomerEmail, setGenCustomerEmail] = useState("");
+  const [genPlan, setGenPlan] = useState(2);
+  const [genDeviceLimit, setGenDeviceLimit] = useState(50);
+  const [genDays, setGenDays] = useState(365);
+  const [lastGeneratedKey, setLastGeneratedKey] = useState<string | null>(null);
+
+  const [mfaSetup, setMfaSetup] = useState<{
+    secretBase32: string;
+    otpAuthUri: string;
+    recoveryCodes: string[];
+  } | null>(null);
+  const [mfaVerifyInput, setMfaVerifyInput] = useState("");
+
+  const token = auth?.accessToken || null;
+
+  const loadDashboardData = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [devs, lic, sys, aud, conns, pols, mems] = await Promise.all([
+        apiRequest<DeviceDto[]>("/api/devices", {}, token),
+        apiRequest<LicenseDto>("/api/licenses/current", {}, token),
+        apiRequest<SystemHealthDto>("/api/system/status", {}, token),
+        apiRequest<AuditEventDto[]>("/api/audit/events?limit=50", {}, token),
+        apiRequest<ConnectionEventDto[]>("/api/audit/connections?limit=50", {}, token),
+        apiRequest<AccessPolicyDto[]>("/api/policies", {}, token),
+        apiRequest<MemberDto[]>("/api/organizations/current/members", {}, token),
+      ]);
+      setDevices(devs);
+      setLicense(lic);
+      setHealth(sys);
+      setAuditEvents(aud);
+      setConnectionEvents(conns);
+      setPolicies(pols);
+      setMembers(mems);
+
+      try {
+        const toks = await apiRequest<EnrollmentTokenDto[]>(
+          "/api/devices/enrollment-tokens",
+          {},
+          token
+        );
+        setTokens(toks);
+      } catch {
+        setTokens([]);
+      }
+
+      try {
+        const issued = await apiRequest<IssuedLicenseDto[]>(
+          "/api/licenses/issued",
+          {},
+          token
+        );
+        setIssuedLicenses(issued);
+      } catch {
+        setIssuedLicenses([]);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load data");
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (token) loadDashboardData();
+  }, [token, loadDashboardData]);
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      if (isRegisterMode) {
+        const res = await apiRequest<AuthResponse>("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            email,
+            password,
+            fullName,
+            organizationName: orgName,
+          }),
+        });
+        setAuth(res);
+        setActiveOrgId(res.organizations[0]?.organizationId || "");
+      } else {
+        const res = await apiRequest<AuthResponse>("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            email,
+            password,
+            totpCode: mfaRequired ? totpCode : null,
+          }),
+        });
+        if (res.requiresMfa) {
+          setMfaRequired(true);
+          return;
+        }
+        setAuth(res);
+        setActiveOrgId(res.organizations[0]?.organizationId || "");
+        setMfaRequired(false);
+        setTotpCode("");
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Authentication failed");
+    }
+  }
+
+  async function handleSwitchOrg(newOrgId: string) {
+    if (!auth?.refreshToken) return;
+    try {
+      const res = await apiRequest<AuthResponse>("/api/auth/refresh", {
+        method: "POST",
+        body: JSON.stringify({
+          refreshToken: auth.refreshToken,
+          organizationId: newOrgId,
+        }),
+      });
+      setAuth(res);
+      setActiveOrgId(newOrgId);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to switch org");
+    }
+  }
+
+  async function handleCreateToken(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await apiRequest<EnrollmentTokenDto>(
+        "/api/devices/enrollment-tokens",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            label: newTokenLabel,
+            autoApprove: newTokenAutoApprove,
+            maxUses: 10,
+            expiresInHours: 48,
+          }),
+        },
+        token
+      );
+      setCreatedRawToken(res.token);
+      setNotice("Created new enrollment token.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to create token");
+    }
+  }
+
+  async function handleDeviceAction(
+    deviceId: string,
+    action: "approve" | "revoke" | "delete"
+  ) {
+    setError(null);
+    try {
+      if (action === "delete") {
+        await apiRequest(`/api/devices/${deviceId}`, { method: "DELETE" }, token);
+        setSelectedDevice(null);
+      } else {
+        const updated = await apiRequest<DeviceDto>(
+          `/api/devices/${deviceId}/${action}`,
+          { method: "POST" },
+          token
+        );
+        if (selectedDevice?.id === deviceId) setSelectedDevice(updated);
+      }
+      setNotice(`Device ${action} completed.`);
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Action failed");
+    }
+  }
+
+  async function handleInviteMember(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiRequest(
+        "/api/organizations/current/members",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email: inviteEmail,
+            fullName: inviteName,
+            role: inviteRole,
+          }),
+        },
+        token
+      );
+      setInviteEmail("");
+      setInviteName("");
+      setNotice("Member added to organization.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to invite member");
+    }
+  }
+
+  async function handleCreatePolicy(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiRequest(
+        "/api/policies",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: policyName,
+            description: "Created via Voyager Admin Portal",
+            isEnabled: true,
+            allowedUserIds: policyUserId ? [policyUserId] : [],
+            allowedDeviceIds: [],
+            allowedTags: policyTag
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean),
+            allowRdp: true,
+          }),
+        },
+        token
+      );
+      setPolicyName("");
+      setPolicyTag("");
+      setNotice("Access policy created.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to create policy");
+    }
+  }
+
+  async function handleActivateLicense(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const updated = await apiRequest<LicenseDto>(
+        "/api/licenses/activate",
+        {
+          method: "POST",
+          body: JSON.stringify({ licenseKey: licenseKeyInput }),
+        },
+        token
+      );
+      setLicense(updated);
+      setNotice("License key activated.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "License activation failed");
+    }
+  }
+
+  async function handleGenerateCustomerLicense(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const generated = await apiRequest<IssuedLicenseDto>(
+        "/api/licenses/generate",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            customerName: genCustomerName,
+            customerEmail: genCustomerEmail,
+            plan: genPlan,
+            deviceLimit: genDeviceLimit,
+            durationDays: genDays,
+            offlineGraceHours: 72,
+            allowSelfHosted: genPlan === 4,
+          }),
+        },
+        token
+      );
+      setLastGeneratedKey(generated.licenseKey);
+      setGenCustomerName("");
+      setGenCustomerEmail("");
+      setNotice(`Generated license ${generated.licenseKey} for ${generated.customerName}.`);
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "License generation failed");
+    }
+  }
+
+  async function handleRevokeIssuedLicense(id: string) {
+    setError(null);
+    try {
+      await apiRequest(`/api/licenses/issued/${id}/revoke`, { method: "POST" }, token);
+      setNotice("Issued license revoked.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Revoke failed");
+    }
+  }
+
+  async function handleExportDiagnostics() {
+    setError(null);
+    try {
+      const bundle = await apiRequest<unknown>(
+        "/api/audit/diagnostics-export",
+        {},
+        token
+      );
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `voyager-support-diagnostics-${new Date()
+        .toISOString()
+        .slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice("Exported redacted diagnostics bundle.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Export failed");
+    }
+  }
+
+  async function handleStartMfaSetup() {
+    try {
+      const setup = await apiRequest<{
+        secretBase32: string;
+        otpAuthUri: string;
+        recoveryCodes: string[];
+      }>("/api/auth/mfa/setup", { method: "POST" }, token);
+      setMfaSetup(setup);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "MFA setup failed");
+    }
+  }
+
+  async function handleVerifyMfa() {
+    try {
+      await apiRequest(
+        "/api/auth/mfa/verify",
+        { method: "POST", body: JSON.stringify({ code: mfaVerifyInput }) },
+        token
+      );
+      setMfaSetup(null);
+      setMfaVerifyInput("");
+      setNotice("MFA enabled on your account.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "MFA verification failed");
+    }
+  }
+
+  if (!auth?.accessToken) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 p-6">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
+          <div className="flex items-center gap-2 text-sky-400 text-xs font-bold tracking-wider uppercase mb-2">
+            <Shield className="w-4 h-4" /> Voyager Remote Access
+          </div>
+          <h1 className="text-2xl font-bold text-white mb-1">
+            {isRegisterMode ? "Create Organization" : "Admin Portal Sign In"}
+          </h1>
+          <p className="text-sm text-slate-400 mb-6">
+            Manage private WireGuard overlay devices, policies, MFA, and RDP access.
+          </p>
+
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit} className="space-y-4">
+            {isRegisterMode && (
+              <>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Full Name</label>
+                  <input
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Organization Name</label>
+                  <input
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    required
+                  />
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Email</label>
+              <input
+                type="email"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Password</label>
+              <input
+                type="password"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            {mfaRequired && (
+              <div>
+                <label className="block text-xs text-amber-400 mb-1">
+                  TOTP 6-Digit MFA Code
+                </label>
+                <input
+                  className="w-full rounded-lg border border-amber-500/50 bg-slate-950 px-3 py-2 text-sm text-white"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="123456"
+                  required
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-sky-600 hover:bg-sky-500 py-2.5 text-sm font-semibold text-white transition"
+            >
+              {isRegisterMode ? "Create Organization" : "Sign In"}
+            </button>
+          </form>
+
+          <div className="mt-5 flex items-center justify-between text-xs text-slate-400">
+            <button
+              onClick={() => {
+                setIsRegisterMode(!isRegisterMode);
+                setError(null);
+              }}
+              className="text-sky-400 hover:underline"
+            >
+              {isRegisterMode ? "Back to Sign In" : "Create new organization"}
+            </button>
+            <span>API: {API_BASE}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const filteredDevices = devices.filter((d) => {
+    const q = deviceSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      d.hostname.toLowerCase().includes(q) ||
+      d.displayName.toLowerCase().includes(q) ||
+      d.privateOverlayIp.includes(q) ||
+      d.tags.some((t) => t.toLowerCase().includes(q))
+    );
+  });
+
+  const onlineCount = devices.filter((d) => d.status === 2).length;
+  const offlineCount = devices.filter((d) => d.status === 3).length;
+  const pendingCount = devices.filter((d) => d.status === 0).length;
+
+  return (
+    <div className="min-h-screen flex bg-slate-950 text-slate-100">
+      {/* Sidebar */}
+      <aside className="w-64 border-r border-slate-800 bg-slate-900/70 flex flex-col justify-between p-4">
+        <div>
+          <div className="flex items-center gap-2.5 px-2 py-2 mb-6">
+            <Shield className="w-6 h-6 text-sky-400" />
+            <div>
+              <div className="font-bold text-sm tracking-wide">VOYAGER</div>
+              <div className="text-[11px] text-slate-400">Remote Access Portal</div>
+            </div>
+          </div>
+
+          <div className="mb-5">
+            <label className="text-[11px] text-slate-400 uppercase px-2 block mb-1">
+              Organization
+            </label>
+            <select
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+              value={activeOrgId}
+              onChange={(e) => handleSwitchOrg(e.target.value)}
+            >
+              {auth.organizations.map((o) => (
+                <option key={o.organizationId} value={o.organizationId}>
+                  {o.organizationName} ({ROLE_LABELS[o.role]})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <nav className="space-y-1 text-sm">
+            {(
+              [
+                ["overview", "Dashboard", Activity],
+                ["devices", "Devices", Monitor],
+                ["users", "Users & RBAC", Users],
+                ["policies", "Access Policies", Lock],
+                ["licensing", "Licensing", KeyRound],
+                ["audit", "Audit & Logs", FileText],
+                ["system", "System & Relays", Server],
+              ] as [TabKey, string, React.ElementType][]
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                onClick={() => setTab(key)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition ${
+                  tab === key
+                    ? "bg-sky-600/20 text-sky-300 font-medium border border-sky-500/30"
+                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div className="border-t border-slate-800 pt-4 space-y-2">
+          <div className="px-2 text-xs text-slate-400 truncate">
+            {auth.user?.email}
+          </div>
+          {!auth.user?.mfaEnabled && (
+            <button
+              onClick={handleStartMfaSetup}
+              className="w-full text-left px-2 py-1.5 text-xs text-amber-400 hover:bg-slate-800 rounded"
+            >
+              Enable TOTP MFA
+            </button>
+          )}
+          <button
+            onClick={() => setAuth(null)}
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 p-6 overflow-y-auto">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-xl font-bold capitalize">
+            {tab === "overview" ? "Operations Dashboard" : tab}
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleExportDiagnostics}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs hover:bg-slate-800"
+            >
+              <Download className="w-3.5 h-3.5" /> Export Redacted Diagnostics
+            </button>
+            <button
+              onClick={loadDashboardData}
+              className="flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-300 flex justify-between">
+            <span>{error}</span>
+            <button onClick={() => setError(null)} className="text-xs underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300 flex justify-between">
+            <span>{notice}</span>
+            <button onClick={() => setNotice(null)} className="text-xs underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {mfaSetup && (
+          <div className="mb-6 rounded-xl border border-amber-500/40 bg-slate-900 p-5">
+            <h3 className="font-semibold text-amber-300 mb-2">
+              Complete TOTP MFA Setup
+            </h3>
+            <p className="text-xs text-slate-300 mb-2">
+              Add this secret key to Microsoft Authenticator / Google Authenticator:{" "}
+              <code className="bg-slate-950 px-2 py-1 rounded text-sky-300">
+                {mfaSetup.secretBase32}
+              </code>
+            </p>
+            <p className="text-xs text-slate-400 mb-3">
+              Recovery codes: {mfaSetup.recoveryCodes.join(", ")}
+            </p>
+            <div className="flex gap-2">
+              <input
+                value={mfaVerifyInput}
+                onChange={(e) => setMfaVerifyInput(e.target.value)}
+                placeholder="Enter 6-digit code"
+                className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+              />
+              <button
+                onClick={handleVerifyMfa}
+                className="rounded bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                Verify & Enable
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* OVERVIEW TAB */}
+        {tab === "overview" && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <StatCard label="Total Devices" value={devices.length} />
+              <StatCard label="Online" value={onlineCount} tone="emerald" />
+              <StatCard label="Pending Approval" value={pendingCount} tone="amber" />
+              <StatCard label="Offline" value={offlineCount} tone="slate" />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+                <h3 className="font-semibold mb-3 text-sm">Recent RDP Connections</h3>
+                <div className="space-y-2 text-xs">
+                  {connectionEvents.slice(0, 6).map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between border-b border-slate-800/80 pb-2"
+                    >
+                      <div>
+                        <span className="font-medium text-white">{c.userEmail}</span>{" "}
+                        <span className="text-slate-400">
+                          → {c.targetDeviceName} ({CONNECTION_TYPE_LABELS[c.connectionType]})
+                        </span>
+                      </div>
+                      <span
+                        className={
+                          c.result === "Authorized"
+                            ? "text-emerald-400"
+                            : "text-red-400"
+                        }
+                      >
+                        {c.result}
+                      </span>
+                    </div>
+                  ))}
+                  {connectionEvents.length === 0 && (
+                    <p className="text-slate-500">No connection events recorded yet.</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+                <h3 className="font-semibold mb-3 text-sm">
+                  Control Plane & Relay Health
+                </h3>
+                {health && (
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Control API</span>
+                      <span className="text-emerald-400">{health.status}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Database</span>
+                      <span>
+                        {health.databaseProvider} ({health.databaseHealthy ? "Healthy" : "Down"})
+                      </span>
+                    </div>
+                    {health.relays.map((r) => (
+                      <div
+                        key={r.name}
+                        className="flex justify-between border-t border-slate-800 pt-2"
+                      >
+                        <span className="text-slate-300">
+                          {r.name} ({r.endpoint})
+                        </span>
+                        <span className={r.healthy ? "text-emerald-400" : "text-amber-400"}>
+                          {r.healthy ? "Online" : "Stale"} · {r.activeSessions} sessions
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* DEVICES TAB */}
+        {tab === "devices" && (
+          <div className="space-y-6">
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="font-semibold text-sm mb-3">
+                Enroll Windows Server / Desktop Agent
+              </h3>
+              <form onSubmit={handleCreateToken} className="flex flex-wrap gap-3 items-center">
+                <input
+                  value={newTokenLabel}
+                  onChange={(e) => setNewTokenLabel(e.target.value)}
+                  placeholder="Token label"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                />
+                <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={newTokenAutoApprove}
+                    onChange={(e) => setNewTokenAutoApprove(e.target.checked)}
+                  />
+                  Auto-approve enrolled devices
+                </label>
+                <button
+                  type="submit"
+                  className="flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Generate Enrollment Token
+                </button>
+              </form>
+
+              {createdRawToken && (
+                <div className="mt-4 rounded-lg border border-sky-500/40 bg-slate-950 p-3 text-xs space-y-2">
+                  <div className="text-sky-300 font-semibold">
+                    One-time Token: <code>{createdRawToken}</code>
+                  </div>
+                  <div className="text-slate-300">
+                    1. Full Windows Service Install (on target Server/Desktop):
+                  </div>
+                  <div className="text-slate-400 font-mono break-all">
+                    .\installer\Install-VoyagerAgent.ps1 -ControlApiUrl &quot;{getApiBase()}&quot; -EnrollmentToken &quot;{createdRawToken}&quot;
+                  </div>
+                  <div className="text-slate-300 pt-1">
+                    2. Cloud Bootstrap Re-Enroll (if Agent is already installed):
+                  </div>
+                  <div className="text-slate-400 font-mono break-all">
+                    irm &quot;{getApiBase()}/api/downloads/install.ps1?token={createdRawToken}&quot; | iex
+                  </div>
+                  <button
+                    onClick={() => navigator.clipboard.writeText(createdRawToken)}
+                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                  >
+                    <Copy className="w-3 h-3" /> Copy Token
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3">
+              <input
+                value={deviceSearch}
+                onChange={(e) => setDeviceSearch(e.target.value)}
+                placeholder="Search hostname, overlay IP, or tag..."
+                className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-950 text-slate-400 uppercase">
+                  <tr>
+                    <th className="p-3">Device</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Private IP</th>
+                    <th className="p-3">Path</th>
+                    <th className="p-3">OS / Agent</th>
+                    <th className="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {filteredDevices.map((d) => (
+                    <tr
+                      key={d.id}
+                      onClick={() => setSelectedDevice(d)}
+                      className="hover:bg-slate-800/50 cursor-pointer"
+                    >
+                      <td className="p-3">
+                        <div className="font-semibold text-white">{d.displayName}</div>
+                        <div className="text-slate-400">{d.hostname}</div>
+                      </td>
+                      <td className="p-3">
+                        <StatusBadge status={d.status} />
+                      </td>
+                      <td className="p-3 font-mono text-sky-300">{d.privateOverlayIp}</td>
+                      <td className="p-3">{CONNECTION_TYPE_LABELS[d.connectionType]}</td>
+                      <td className="p-3 text-slate-400">
+                        {d.osVersion} · v{d.agentVersion}
+                      </td>
+                      <td
+                        className="p-3 text-right space-x-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {d.status === 0 && (
+                          <button
+                            onClick={() => handleDeviceAction(d.id, "approve")}
+                            className="rounded bg-emerald-600 px-2.5 py-1 text-white"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {d.status !== 4 && (
+                          <button
+                            onClick={() => handleDeviceAction(d.id, "revoke")}
+                            className="rounded bg-amber-600/80 px-2.5 py-1 text-white"
+                          >
+                            Revoke
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleDeviceAction(d.id, "delete")}
+                          className="rounded bg-red-600/70 px-2 py-1 text-white"
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {selectedDevice && (
+              <div className="rounded-xl border border-sky-500/30 bg-slate-900 p-5 text-xs space-y-2">
+                <div className="flex justify-between items-center">
+                  <h4 className="font-bold text-sm text-white">
+                    Device Details: {selectedDevice.displayName}
+                  </h4>
+                  <button
+                    onClick={() => setSelectedDevice(null)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
+                  <div>
+                    <span className="text-slate-400 block">Hostname</span>
+                    {selectedDevice.hostname}
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Private Overlay IP</span>
+                    <span className="font-mono text-sky-300">
+                      {selectedDevice.privateOverlayIp}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">NAT / Connection</span>
+                    {selectedDevice.natType || "Unknown"} ({CONNECTION_TYPE_LABELS[selectedDevice.connectionType]})
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Last Seen</span>
+                    {selectedDevice.lastSeen
+                      ? new Date(selectedDevice.lastSeen).toLocaleString()
+                      : "Never"}
+                  </div>
+                </div>
+                <div className="pt-1">
+                  <span className="text-slate-400">WireGuard Public Key: </span>
+                  <code className="text-slate-200">{selectedDevice.wireGuardPublicKey}</code>
+                </div>
+                <div>
+                  <span className="text-slate-400">Tags: </span>
+                  {selectedDevice.tags.join(", ") || "None"}
+                </div>
+              </div>
+            )}
+
+            {tokens.length > 0 && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+                <h3 className="font-semibold text-sm mb-3">Active Enrollment Tokens</h3>
+                <div className="space-y-2 text-xs">
+                  {tokens.map((t) => (
+                    <div key={t.id} className="flex justify-between border-b border-slate-800 pb-2">
+                      <span>
+                        {t.label} (<code className="text-sky-300">{t.token}</code>) · AutoApprove:{" "}
+                        {t.autoApprove ? "Yes" : "No"}
+                      </span>
+                      <span className="text-slate-400">
+                        Uses {t.usesCount}/{t.maxUses}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* USERS TAB */}
+        {tab === "users" && (
+          <div className="space-y-6">
+            <form
+              onSubmit={handleInviteMember}
+              className="rounded-xl border border-slate-800 bg-slate-900 p-5 flex flex-wrap gap-3 items-end"
+            >
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Email</label>
+                <input
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Full Name</label>
+                <input
+                  value={inviteName}
+                  onChange={(e) => setInviteName(e.target.value)}
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Role</label>
+                <select
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(Number(e.target.value))}
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                >
+                  {Object.entries(ROLE_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white"
+              >
+                Add Member
+              </button>
+            </form>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-950 text-slate-400 uppercase">
+                  <tr>
+                    <th className="p-3">User</th>
+                    <th className="p-3">Role</th>
+                    <th className="p-3">MFA</th>
+                    <th className="p-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {members.map((m) => (
+                    <tr key={m.userId}>
+                      <td className="p-3">
+                        <div className="font-semibold text-white">{m.fullName}</div>
+                        <div className="text-slate-400">{m.email}</div>
+                      </td>
+                      <td className="p-3">{ROLE_LABELS[m.role]}</td>
+                      <td className="p-3">
+                        {m.mfaEnabled ? (
+                          <span className="text-emerald-400">Enabled</span>
+                        ) : (
+                          <span className="text-amber-400">Not Configured</span>
+                        )}
+                      </td>
+                      <td className="p-3">{m.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* POLICIES TAB */}
+        {tab === "policies" && (
+          <div className="space-y-6">
+            <form
+              onSubmit={handleCreatePolicy}
+              className="rounded-xl border border-slate-800 bg-slate-900 p-5 flex flex-wrap gap-3 items-end"
+            >
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Policy Name</label>
+                <input
+                  value={policyName}
+                  onChange={(e) => setPolicyName(e.target.value)}
+                  placeholder="e.g. Support -> Production"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">User</label>
+                <select
+                  value={policyUserId}
+                  onChange={(e) => setPolicyUserId(e.target.value)}
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  required
+                >
+                  <option value="">Select user...</option>
+                  {members.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Allowed Device Tags (comma-separated)
+                </label>
+                <input
+                  value={policyTag}
+                  onChange={(e) => setPolicyTag(e.target.value)}
+                  placeholder="finance, production"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white"
+              >
+                Create Policy
+              </button>
+            </form>
+
+            <div className="space-y-3">
+              {policies.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-4 flex justify-between items-center text-xs"
+                >
+                  <div>
+                    <div className="font-semibold text-sm text-white">{p.name}</div>
+                    <div className="text-slate-400">
+                      Users: {p.allowedUserIds.length} · Tags:{" "}
+                      {p.allowedTags.join(", ") || "None"} · Devices:{" "}
+                      {p.allowedDeviceIds.length}
+                    </div>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await apiRequest(`/api/policies/${p.id}`, { method: "DELETE" }, token);
+                      await loadDashboardData();
+                    }}
+                    className="text-red-400 hover:text-red-300 flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* LICENSING TAB */}
+        {tab === "licensing" && license && (
+          <div className="space-y-6 max-w-4xl">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3 text-sm">
+                <h3 className="font-semibold text-base mb-1">Organization License</h3>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Current Plan</span>
+                  <span className="font-bold text-sky-300">
+                    {LICENSE_PLAN_LABELS[license.plan]}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Status</span>
+                  <span className="font-semibold text-emerald-400">
+                    {LICENSE_STATUS_LABELS[license.status]}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Device Quota</span>
+                  <span>
+                    {license.activeDevices} / {license.deviceLimit} devices
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">License Key</span>
+                  <code className="text-slate-300">{license.maskedKey}</code>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Expires</span>
+                  <span>{new Date(license.expiresAt).toLocaleDateString()}</span>
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleActivateLicense}
+                className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3"
+              >
+                <h3 className="font-semibold text-base">Activate Customer License Key</h3>
+                <p className="text-xs text-slate-400">
+                  Paste a generated key (e.g. <code>VOY-BIZ-XXXX-XXXX-XXXX</code>) to unlock device quota and features.
+                </p>
+                <div className="flex gap-2 pt-2">
+                  <input
+                    value={licenseKeyInput}
+                    onChange={(e) => setLicenseKeyInput(e.target.value)}
+                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Activate
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* CUSTOMER LICENSE GENERATOR */}
+            <form
+              onSubmit={handleGenerateCustomerLicense}
+              className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4"
+            >
+              <div>
+                <h3 className="font-semibold text-base">Generate License Key for Customer</h3>
+                <p className="text-xs text-slate-400">
+                  Issue tracked license keys for customers installing Voyager on their servers and workstations.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
+                <input
+                  value={genCustomerName}
+                  onChange={(e) => setGenCustomerName(e.target.value)}
+                  placeholder="Customer Name"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  required
+                />
+                <input
+                  type="email"
+                  value={genCustomerEmail}
+                  onChange={(e) => setGenCustomerEmail(e.target.value)}
+                  placeholder="Customer Email"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  required
+                />
+                <select
+                  value={genPlan}
+                  onChange={(e) => setGenPlan(Number(e.target.value))}
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value={1}>Small Business</option>
+                  <option value={2}>Business</option>
+                  <option value={3}>MSP / Reseller</option>
+                  <option value={4}>Self-Hosted</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={5000}
+                  value={genDeviceLimit}
+                  onChange={(e) => setGenDeviceLimit(Number(e.target.value))}
+                  placeholder="Device Limit"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={genDays}
+                  onChange={(e) => setGenDays(Number(e.target.value))}
+                  placeholder="Valid Days"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white"
+              >
+                Generate Customer License
+              </button>
+
+              {lastGeneratedKey && (
+                <div className="rounded-lg border border-emerald-500/40 bg-slate-950 p-3 text-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-slate-400">Generated Key: </span>
+                    <code className="text-emerald-300 font-bold">{lastGeneratedKey}</code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard.writeText(lastGeneratedKey)}
+                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                  >
+                    <Copy className="w-3 h-3" /> Copy
+                  </button>
+                </div>
+              )}
+            </form>
+
+            {issuedLicenses.length > 0 && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 uppercase">
+                    <tr>
+                      <th className="p-3">License Key</th>
+                      <th className="p-3">Customer</th>
+                      <th className="p-3">Plan / Quota</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {issuedLicenses.map((lic) => (
+                      <tr key={lic.id}>
+                        <td className="p-3 font-mono text-sky-300">{lic.licenseKey}</td>
+                        <td className="p-3">
+                          <div className="font-medium text-white">{lic.customerName}</div>
+                          <div className="text-slate-400">{lic.customerEmail}</div>
+                        </td>
+                        <td className="p-3">
+                          {LICENSE_PLAN_LABELS[lic.plan]} · {lic.deviceLimit} devices · {lic.durationDays}d
+                        </td>
+                        <td className="p-3">{lic.status}</td>
+                        <td className="p-3 text-right">
+                          {lic.status !== "Revoked" && (
+                            <button
+                              onClick={() => handleRevokeIssuedLicense(lic.id)}
+                              className="rounded bg-red-600/70 px-2.5 py-1 text-white"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* AUDIT TAB */}
+        {tab === "audit" && (
+          <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-950 text-slate-400 uppercase">
+                <tr>
+                  <th className="p-3">Time</th>
+                  <th className="p-3">Actor</th>
+                  <th className="p-3">Action</th>
+                  <th className="p-3">Outcome</th>
+                  <th className="p-3">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {auditEvents.map((a) => (
+                  <tr key={a.id}>
+                    <td className="p-3 text-slate-400">
+                      {new Date(a.timestamp).toLocaleString()}
+                    </td>
+                    <td className="p-3">{a.actorEmail}</td>
+                    <td className="p-3 font-medium text-sky-300">{a.action}</td>
+                    <td className="p-3">{a.outcome}</td>
+                    <td className="p-3 text-slate-300">{a.details}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* SYSTEM TAB */}
+        {tab === "system" && health && (
+          <div className="space-y-4 max-w-3xl text-sm">
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
+              <div>Control API Version: {health.controlApiVersion}</div>
+              <div>
+                Database: {health.databaseProvider} (
+                {health.databaseHealthy ? "Healthy" : "Unhealthy"})
+              </div>
+              <div>
+                Organizations: {health.totalOrganizations} · Devices:{" "}
+                {health.totalDevices} ({health.onlineDevices} online,{" "}
+                {health.pendingDevices} pending)
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
+              <h3 className="font-semibold">Relay Nodes</h3>
+              {health.relays.map((r) => (
+                <div key={r.name} className="text-xs border-t border-slate-800 pt-2">
+                  <div className="font-semibold">{r.name}</div>
+                  <div className="text-slate-400">
+                    UDP: {r.endpoint} · WS: {r.webSocketEndpoint} · Bytes Relayed:{" "}
+                    {r.bytesRelayed}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  tone = "sky",
+}: {
+  label: string;
+  value: number;
+  tone?: "sky" | "emerald" | "amber" | "slate";
+}) {
+  const color =
+    tone === "emerald"
+      ? "text-emerald-400"
+      : tone === "amber"
+      ? "text-amber-400"
+      : tone === "slate"
+      ? "text-slate-400"
+      : "text-sky-400";
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+      <div className="text-xs text-slate-400">{label}</div>
+      <div className={`text-2xl font-bold mt-1 ${color}`}>{value}</div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: number }) {
+  const label = DEVICE_STATUS_LABELS[status] || "Unknown";
+  if (status === 2) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-400">
+        <CheckCircle2 className="w-3 h-3" /> {label}
+      </span>
+    );
+  }
+  if (status === 0) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-400">
+        <Clock className="w-3 h-3" /> {label}
+      </span>
+    );
+  }
+  if (status === 4) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-0.5 text-red-400">
+        <XCircle className="w-3 h-3" /> {label}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/50 px-2.5 py-0.5 text-slate-300">
+      {label}
+    </span>
+  );
+}

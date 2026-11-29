@@ -1,0 +1,18 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/Voyager.Shared/Voyager.Shared.csproj src/Voyager.Shared/
+COPY src/Voyager.Relay/Voyager.Relay.csproj src/Voyager.Relay/
+RUN dotnet restore src/Voyager.Relay/Voyager.Relay.csproj
+
+COPY src/Voyager.Shared/ src/Voyager.Shared/
+COPY src/Voyager.Relay/ src/Voyager.Relay/
+RUN dotnet publish src/Voyager.Relay/Voyager.Relay.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish .
+ENV ASPNETCORE_URLS=http://+:51822
+EXPOSE 51821/udp
+EXPOSE 51822/tcp
+ENTRYPOINT ["dotnet", "Voyager.Relay.dll"]

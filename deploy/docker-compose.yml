@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: voyager
+      POSTGRES_USER: voyager
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-VoyagerDbPass!2026}
+    volumes:
+      - voyager_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voyager"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  control-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=voyager;Username=voyager;Password=${POSTGRES_PASSWORD:-VoyagerDbPass!2026}
+      ConnectionStrings__Sqlite: ""
+      Voyager__JwtSigningKey: ${VOYAGER_JWT_KEY:-Voyager-Prod-Signing-Key-Replace-Me-With-Random-64-Chars-2026!}
+      Voyager__RelaySharedSecret: ${VOYAGER_RELAY_SECRET:-Voyager-Relay-HMAC-Secret-Replace-In-Prod-2026!}
+      Voyager__DefaultRelayEndpoint: ${VOYAGER_PUBLIC_RELAY_UDP:-vaccess.voyager.co.in:51821}
+      Voyager__DefaultRelayWebSocketEndpoint: ${VOYAGER_PUBLIC_RELAY_WS:-wss://vaccess.voyager.co.in/relay}
+      Voyager__SeedDemoData: ${VOYAGER_SEED_DEMO:-false}
+      Cors__AllowedOrigins__0: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
+      Cors__AllowedOrigins__1: http://localhost:3000
+    ports:
+      - "5100:8080"
+
+  relay:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.relay
+    restart: unless-stopped
+    depends_on:
+      - control-api
+    environment:
+      Relay__RelayName: relay-primary-1
+      Relay__ControlApiUrl: http://control-api:8080
+      Relay__PublicUdpEndpoint: ${VOYAGER_PUBLIC_RELAY_UDP:-vaccess.voyager.co.in:51821}
+      Relay__PublicWebSocketEndpoint: ${VOYAGER_PUBLIC_RELAY_WS:-wss://vaccess.voyager.co.in/relay}
+      Relay__RelaySharedSecret: ${VOYAGER_RELAY_SECRET:-Voyager-Relay-HMAC-Secret-Replace-In-Prod-2026!}
+    ports:
+      - "51821:51821/udp"
+      - "51822:51822/tcp"
+
+  portal:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.portal
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://vaccess.voyager.co.in}
+    restart: unless-stopped
+    depends_on:
+      - control-api
+    ports:
+      - "3000:3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - control-api
+      - relay
+      - portal
+    environment:
+      VOYAGER_DOMAIN: ${VOYAGER_DOMAIN:-vaccess.voyager.co.in}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - voyager_caddy_data:/data
+      - voyager_caddy_config:/config
+
+volumes:
+  voyager_pgdata:
+  voyager_caddy_data:
+  voyager_caddy_config:

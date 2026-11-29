@@ -1,0 +1,16 @@
+namespace Voyager.ControlApi.Services;
+
+public sealed class VoyagerOptions
+{
+    public string JwtIssuer { get; set; } = "VoyagerControlPlane";
+    public string JwtAudience { get; set; } = "VoyagerClients";
+    public string JwtSigningKey { get; set; } = "Voyager-Dev-Signing-Key-Change-In-Production-2026-Minimum-32-Chars!";
+    public int AccessTokenMinutes { get; set; } = 60;
+    public int RefreshTokenDays { get; set; } = 14;
+    public string RelaySharedSecret { get; set; } = "Voyager-Relay-HMAC-Secret-Change-In-Prod-2026!";
+    public string DefaultRelayName { get; set; } = "relay-primary-1";
+    public string DefaultRelayEndpoint { get; set; } = "127.0.0.1:51821";
+    public string DefaultRelayWebSocketEndpoint { get; set; } = "ws://127.0.0.1:51822/relay";
+    public string LatestAgentVersion { get; set; } = "1.0.0";
+    public bool SeedDemoData { get; set; } = true;
+}

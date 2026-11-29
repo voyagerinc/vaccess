@@ -1,0 +1,22 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.db
+*.db-shm
+*.db-wal
+publish/
+
+# Next.js / Node.js
+node_modules/
+.next/
+out/
+.env*.local
+npm-debug.log*
+
+# Secrets & Deployment Env
+deploy/.env
+*.pfx
+*.snk

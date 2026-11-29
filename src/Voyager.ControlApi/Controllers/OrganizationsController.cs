@@ -1,0 +1,172 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Voyager.ControlApi.Data;
+using Voyager.ControlApi.Services;
+using Voyager.Shared.Models;
+
+namespace Voyager.ControlApi.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/organizations")]
+public sealed class OrganizationsController(
+    VoyagerDbContext db,
+    OverlayIpAllocator ipAllocator,
+    LicenseService licenseService,
+    AuditService auditService) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<List<OrganizationDto>>> ListMyOrganizations(CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        var orgs = await (from m in db.Memberships
+                          join o in db.Organizations on m.OrganizationId equals o.Id
+                          where m.UserId == userId && m.Status == "Active"
+                          select new OrganizationDto(o.Id, o.Name, o.Status, o.Plan, o.SubnetCidr, o.CreatedAt))
+            .ToListAsync(ct);
+
+        return Ok(orgs);
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<OrganizationDto>> CreateOrganization([FromBody] CreateOrganizationRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest(new { error = "Organization name is required." });
+
+        var userId = User.GetUserId();
+        var org = new OrganizationEntity
+        {
+            Name = request.Name.Trim(),
+            Status = "Active",
+            Plan = LicensePlan.FreeTrial,
+            SubnetThirdOctet = await ipAllocator.AllocateOrgThirdOctetAsync(ct),
+            NextHostOctet = 10
+        };
+        db.Organizations.Add(org);
+
+        db.Memberships.Add(new MembershipEntity
+        {
+            OrganizationId = org.Id,
+            UserId = userId,
+            Role = OrganizationRole.Owner,
+            Status = "Active"
+        });
+        await db.SaveChangesAsync(ct);
+
+        await licenseService.EnsureOrganizationLicenseAsync(org.Id, ct);
+        await auditService.LogAuditAsync(
+            org.Id, User.GetEmail(), "OrganizationCreated", "Organization", org.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Created organization '{org.Name}'.", ct);
+
+        return Ok(new OrganizationDto(org.Id, org.Name, org.Status, org.Plan, org.SubnetCidr, org.CreatedAt));
+    }
+
+    [HttpGet("current/members")]
+    public async Task<ActionResult<List<MemberDto>>> ListMembers(CancellationToken ct)
+    {
+        var orgId = User.GetOrgId();
+        var members = await (from m in db.Memberships
+                             join u in db.Users on m.UserId equals u.Id
+                             where m.OrganizationId == orgId
+                             orderby m.JoinedAt
+                             select new MemberDto(u.Id, u.Email, u.FullName, m.Role, u.MfaEnabled, m.Status, m.JoinedAt))
+            .ToListAsync(ct);
+
+        return Ok(members);
+    }
+
+    [HttpPost("current/members")]
+    public async Task<ActionResult<MemberDto>> InviteMember([FromBody] InviteMemberRequest request, CancellationToken ct)
+    {
+        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Email)) return BadRequest(new { error = "Email is required." });
+
+        var orgId = User.GetOrgId();
+        var normEmail = request.Email.Trim().ToUpperInvariant();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
+
+        if (user is null)
+        {
+            var initialPassword = string.IsNullOrWhiteSpace(request.TemporaryPassword)
+                ? "VoyagerTemp!2026"
+                : request.TemporaryPassword;
+
+            user = new UserEntity
+            {
+                Email = request.Email.Trim(),
+                NormalizedEmail = normEmail,
+                FullName = string.IsNullOrWhiteSpace(request.FullName) ? request.Email.Trim() : request.FullName.Trim(),
+                Status = "Active"
+            };
+            user.PasswordHash = SecurityHelpers.HashPassword(user, initialPassword);
+            db.Users.Add(user);
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (await db.Memberships.AnyAsync(m => m.OrganizationId == orgId && m.UserId == user.Id, ct))
+            return Conflict(new { error = "User is already a member of this organization." });
+
+        var membership = new MembershipEntity
+        {
+            OrganizationId = orgId,
+            UserId = user.Id,
+            Role = request.Role,
+            Status = "Active"
+        };
+        db.Memberships.Add(membership);
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            orgId, User.GetEmail(), "MemberAdded", "User", user.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Added {user.Email} with role {request.Role}.", ct);
+
+        return Ok(new MemberDto(user.Id, user.Email, user.FullName, membership.Role, user.MfaEnabled, membership.Status, membership.JoinedAt));
+    }
+
+    [HttpPatch("current/members/{targetUserId:guid}")]
+    public async Task<IActionResult> UpdateMemberRole(Guid targetUserId, [FromBody] UpdateMemberRoleRequest request, CancellationToken ct)
+    {
+        var actorRole = User.GetOrgRole();
+        if (!actorRole.IsAdminOrOwner()) return Forbid();
+        if (request.Role == OrganizationRole.Owner && actorRole != OrganizationRole.Owner)
+            return Forbid();
+
+        var orgId = User.GetOrgId();
+        var membership = await db.Memberships.FirstOrDefaultAsync(
+            m => m.OrganizationId == orgId && m.UserId == targetUserId, ct);
+        if (membership is null) return NotFound();
+
+        membership.Role = request.Role;
+        membership.Status = string.IsNullOrWhiteSpace(request.Status) ? membership.Status : request.Status;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            orgId, User.GetEmail(), "MemberUpdated", "User", targetUserId.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Updated role={membership.Role}, status={membership.Status}.", ct);
+
+        return NoContent();
+    }
+
+    [HttpDelete("current/members/{targetUserId:guid}")]
+    public async Task<IActionResult> RemoveMember(Guid targetUserId, CancellationToken ct)
+    {
+        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+
+        var orgId = User.GetOrgId();
+        var membership = await db.Memberships.FirstOrDefaultAsync(
+            m => m.OrganizationId == orgId && m.UserId == targetUserId, ct);
+        if (membership is null) return NotFound();
+        if (targetUserId == User.GetUserId()) return BadRequest(new { error = "Cannot remove yourself." });
+
+        db.Memberships.Remove(membership);
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            orgId, User.GetEmail(), "MemberRemoved", "User", targetUserId.ToString(),
+            "Success", HttpContext.GetClientIp(), "Removed member from organization.", ct);
+
+        return NoContent();
+    }
+}

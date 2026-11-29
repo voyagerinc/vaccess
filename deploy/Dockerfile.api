@@ -1,0 +1,17 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY Directory.Build.props ./
+COPY src/Voyager.Shared/Voyager.Shared.csproj src/Voyager.Shared/
+COPY src/Voyager.ControlApi/Voyager.ControlApi.csproj src/Voyager.ControlApi/
+RUN dotnet restore src/Voyager.ControlApi/Voyager.ControlApi.csproj
+
+COPY src/Voyager.Shared/ src/Voyager.Shared/
+COPY src/Voyager.ControlApi/ src/Voyager.ControlApi/
+RUN dotnet publish src/Voyager.ControlApi/Voyager.ControlApi.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish .
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "Voyager.ControlApi.dll"]

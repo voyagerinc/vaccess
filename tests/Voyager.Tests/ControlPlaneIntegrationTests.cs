@@ -1,0 +1,307 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Voyager.Shared.Crypto;
+using Voyager.Shared.Models;
+using Xunit;
+
+namespace Voyager.Tests;
+
+public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voyager_test_{Guid.NewGuid():N}.db");
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.ConfigureAppConfiguration((_, cfg) =>
+        {
+            cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Sqlite"] = $"Data Source={_dbPath}",
+                ["ConnectionStrings:Postgres"] = "",
+                ["Voyager:SeedDemoData"] = "false"
+            });
+        });
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public new Task DisposeAsync()
+    {
+        try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { }
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IClassFixture<VoyagerApiFactory>
+{
+    [Fact]
+    public async Task FullMvpLifecycle_EnrollApprovePolicyConnectRevokeAndAudit()
+    {
+        var client = factory.CreateClient();
+
+        // 1. Register Organization + Owner
+        var regResp = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest(
+            $"owner_{Guid.NewGuid():N}@acme.test",
+            "StrongPass!2026",
+            "Alice Owner",
+            "Acme Logistics"));
+        regResp.EnsureSuccessStatusCode();
+        var ownerAuth = await regResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(ownerAuth?.AccessToken);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerAuth!.AccessToken);
+
+        // 2. Enroll Server (unauthenticated with non-auto-approve token -> Pending)
+        var tokenResp = await client.PostAsJsonAsync("/api/devices/enrollment-tokens",
+            new CreateEnrollmentTokenRequest("Manual Approval Servers", AutoApprove: false, MaxUses: 5, ExpiresInHours: 24));
+        tokenResp.EnsureSuccessStatusCode();
+        var enrollTok = await tokenResp.Content.ReadFromJsonAsync<EnrollmentTokenDto>();
+        Assert.NotNull(enrollTok);
+
+        var srvKeys = WireGuardKeyPair.Generate();
+        var srvEnrollResp = await client.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "ACME-RDS-01",
+            "Acme ERP Server",
+            "Windows Server 2022",
+            "1.0.0",
+            "HW-SRV-001",
+            srvKeys.PublicKeyBase64,
+            enrollTok!.Token,
+            null,
+            ["finance", "erp"]));
+        srvEnrollResp.EnsureSuccessStatusCode();
+        var srvEnrolled = await srvEnrollResp.Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+        Assert.Equal(DeviceStatus.Pending, srvEnrolled!.Status);
+        Assert.StartsWith("100.64.", srvEnrolled.PrivateOverlayIp);
+
+        // 3. Duplicate enrollment detection returns same DeviceId & IP
+        var dupResp = await client.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "ACME-RDS-01",
+            "Acme ERP Server",
+            "Windows Server 2022",
+            "1.0.0",
+            "HW-SRV-001",
+            srvKeys.PublicKeyBase64,
+            enrollTok.Token));
+        dupResp.EnsureSuccessStatusCode();
+        var dupEnrolled = await dupResp.Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+        Assert.Equal(srvEnrolled.DeviceId, dupEnrolled!.DeviceId);
+        Assert.Equal(srvEnrolled.PrivateOverlayIp, dupEnrolled.PrivateOverlayIp);
+
+        // 4. Unapproved Pending device CANNOT be connected to
+        var blockedPending = await client.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId));
+        blockedPending.EnsureSuccessStatusCode();
+        var blockedPendingRes = await blockedPending.Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.False(blockedPendingRes!.Authorized);
+        Assert.Contains("pending", blockedPendingRes.DenialReason!, StringComparison.OrdinalIgnoreCase);
+
+        // 5. Approve server & send heartbeat -> Online, then Owner can connect via Relay fallback
+        var approveResp = await client.PostAsync($"/api/devices/{srvEnrolled.DeviceId}/approve", null);
+        approveResp.EnsureSuccessStatusCode();
+
+        var hbResp = await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            srvEnrolled.DeviceId, dupEnrolled.DeviceSecret, "1.0.0", "Windows Server 2022",
+            null, "192.168.1.20:51820", "Symmetric NAT", ConnectionType.Relay, 22));
+        hbResp.EnsureSuccessStatusCode();
+        var hb = await hbResp.Content.ReadFromJsonAsync<DeviceHeartbeatResponse>();
+        Assert.Equal(DeviceStatus.Online, hb!.Status);
+
+        var okConnectResp = await client.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId));
+        var okConnect = await okConnectResp.Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.True(okConnect!.Authorized);
+        Assert.Equal(ConnectionType.Relay, okConnect.RecommendedPath);
+        Assert.False(string.IsNullOrWhiteSpace(okConnect.RelayToken));
+        Assert.Equal(srvEnrolled.PrivateOverlayIp, okConnect.TargetDevice!.PrivateOverlayIp);
+
+        // 6. Standard User RBAC + Access Policy check
+        var userEmail = $"staff_{Guid.NewGuid():N}@acme.test";
+        var inviteResp = await client.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(userEmail, "Bob Staff", OrganizationRole.StandardUser, "StaffPass!2026"));
+        inviteResp.EnsureSuccessStatusCode();
+        var member = await inviteResp.Content.ReadFromJsonAsync<MemberDto>();
+
+        var staffClient = factory.CreateClient();
+        var staffLogin = await staffClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(userEmail, "StaffPass!2026"));
+        var staffAuth = await staffLogin.Content.ReadFromJsonAsync<AuthResponse>();
+        staffClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffAuth!.AccessToken);
+
+        // Denied before policy
+        var deniedConn = await (await staffClient.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.False(deniedConn!.Authorized);
+
+        // Create Access Policy allowing Bob Staff -> tag "erp"
+        var policyResp = await client.PostAsJsonAsync("/api/policies", new UpsertAccessPolicyRequest(
+            "Staff ERP Access", "Allows Bob RDP to ERP servers", true, [member!.UserId], [], ["erp"], true));
+        policyResp.EnsureSuccessStatusCode();
+
+        var allowedConn = await (await staffClient.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.True(allowedConn!.Authorized);
+
+        // 7. Revoke device -> connection denied & heartbeat reports Revoked
+        var revokeResp = await client.PostAsync($"/api/devices/{srvEnrolled.DeviceId}/revoke", null);
+        revokeResp.EnsureSuccessStatusCode();
+
+        var afterRevokeConn = await (await client.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.False(afterRevokeConn!.Authorized);
+
+        // 8. License activation & Redacted Diagnostics Export
+        var licResp = await client.PostAsJsonAsync("/api/licenses/activate", new ActivateLicenseRequest("VOY-BIZ-TEST-9999"));
+        licResp.EnsureSuccessStatusCode();
+        var lic = await licResp.Content.ReadFromJsonAsync<LicenseDto>();
+        Assert.Equal(LicensePlan.Business, lic!.Plan);
+        Assert.Equal(100, lic.DeviceLimit);
+
+        var diagResp = await client.GetAsync("/api/audit/diagnostics-export");
+        diagResp.EnsureSuccessStatusCode();
+        var diag = await diagResp.Content.ReadFromJsonAsync<RedactedDiagnosticsBundle>();
+        Assert.NotNull(diag);
+        Assert.All(diag!.RecentAuditEvents, a => Assert.Equal("[REDACTED-ACTOR]", a.ActorEmail));
+    }
+
+    [Fact]
+    public async Task MfaChallenge_RequiresValidTotpCodeWhenEnabled()
+    {
+        var client = factory.CreateClient();
+        var email = $"mfa_{Guid.NewGuid():N}@acme.test";
+
+        var reg = await (await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest(email, "MfaPass!2026", "MFA Admin", "MFA Org"))).Content.ReadFromJsonAsync<AuthResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reg!.AccessToken);
+
+        var setup = await (await client.PostAsync("/api/auth/mfa/setup", null)).Content.ReadFromJsonAsync<MfaSetupResponse>();
+        var validCode = TotpHelper.ComputeCode(setup!.SecretBase32);
+
+        var verify = await client.PostAsJsonAsync("/api/auth/mfa/verify", new MfaVerifyRequest(validCode));
+        verify.EnsureSuccessStatusCode();
+
+        // Login without code -> RequiresMfa = true
+        var challenge = await (await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(email, "MfaPass!2026"))).Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.True(challenge!.RequiresMfa);
+        Assert.Null(challenge.AccessToken);
+
+        // Login with wrong code -> 401
+        var badLogin = await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(email, "MfaPass!2026", "000000"));
+        Assert.Equal(HttpStatusCode.Unauthorized, badLogin.StatusCode);
+
+        // Login with valid TOTP -> succeeds
+        var goodLogin = await (await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(email, "MfaPass!2026", TotpHelper.ComputeCode(setup.SecretBase32)))).Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.False(goodLogin!.RequiresMfa);
+        Assert.False(string.IsNullOrWhiteSpace(goodLogin.AccessToken));
+    }
+
+    [Fact]
+    public async Task CustomerLicenseGeneration_RedeemAndRevokeLifecycle()
+    {
+        var vendorClient = factory.CreateClient();
+        var vendorReg = await (await vendorClient.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"vendor_{Guid.NewGuid():N}@cloud.test", "VendorPass!2026", "Cloud Admin", "Voyager Cloud"))).Content.ReadFromJsonAsync<AuthResponse>();
+        vendorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", vendorReg!.AccessToken);
+
+        // Generate a custom 42-device Business license for a customer
+        var genResp = await vendorClient.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "Contoso Manufacturing",
+            "it@contoso.test",
+            LicensePlan.Business,
+            42,
+            365,
+            72,
+            false));
+        genResp.EnsureSuccessStatusCode();
+        var issued = await genResp.Content.ReadFromJsonAsync<IssuedLicenseDto>();
+        Assert.NotNull(issued);
+        Assert.StartsWith("VOY-BIZ-", issued!.LicenseKey);
+        Assert.Equal("Available", issued.Status);
+
+        // Customer registers their org and activates the generated key
+        var customerClient = factory.CreateClient();
+        var custReg = await (await customerClient.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"it_{Guid.NewGuid():N}@contoso.test", "CustPass!2026", "Contoso IT", "Contoso Mfg"))).Content.ReadFromJsonAsync<AuthResponse>();
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", custReg!.AccessToken);
+
+        var actResp = await customerClient.PostAsJsonAsync("/api/licenses/activate", new ActivateLicenseRequest(issued.LicenseKey));
+        actResp.EnsureSuccessStatusCode();
+        var activeLic = await actResp.Content.ReadFromJsonAsync<LicenseDto>();
+        Assert.Equal(LicensePlan.Business, activeLic!.Plan);
+        Assert.Equal(42, activeLic.DeviceLimit);
+
+        // Another organization cannot reuse the same key
+        var thirdClient = factory.CreateClient();
+        var thirdReg = await (await thirdClient.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"other_{Guid.NewGuid():N}@other.test", "OtherPass!2026", "Other IT", "Other Co"))).Content.ReadFromJsonAsync<AuthResponse>();
+        thirdClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", thirdReg!.AccessToken);
+        var reuseResp = await thirdClient.PostAsJsonAsync("/api/licenses/activate", new ActivateLicenseRequest(issued.LicenseKey));
+        Assert.Equal(HttpStatusCode.BadRequest, reuseResp.StatusCode);
+
+        // Vendor revokes license -> customer's license becomes Suspended
+        var revokeResp = await vendorClient.PostAsync($"/api/licenses/issued/{issued.Id}/revoke", null);
+        revokeResp.EnsureSuccessStatusCode();
+
+        var afterRevokeLic = await customerClient.GetFromJsonAsync<LicenseDto>("/api/licenses/current");
+        Assert.Equal(LicenseStatus.Suspended, afterRevokeLic!.Status);
+    }
+
+    [Fact]
+    public async Task HostPendingTunnelDelivery_AndWebSocketRelayForwarding()
+    {
+        var client = factory.CreateClient();
+        var reg = await (await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"net_{Guid.NewGuid():N}@corp.test", "NetPass!2026", "Net Admin", "Corp Net"))).Content.ReadFromJsonAsync<AuthResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reg!.AccessToken);
+
+        var tok = await (await client.PostAsJsonAsync("/api/devices/enrollment-tokens",
+            new CreateEnrollmentTokenRequest("Cloud Auto", AutoApprove: true, 5, 24))).Content.ReadFromJsonAsync<EnrollmentTokenDto>();
+
+        var hostKeys = WireGuardKeyPair.Generate();
+        var hostEnroll = await (await client.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "OFFICE-HOST-01", "Office Server", "Windows Server 2022", "1.0.0", "HW-HOST-RELAY", hostKeys.PublicKeyBase64, tok!.Token)))
+            .Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+
+        var laptopId = Guid.NewGuid();
+        var connResp = await (await client.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(laptopId, hostEnroll!.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.True(connResp!.Authorized);
+        Assert.False(string.IsNullOrWhiteSpace(connResp.RelayToken));
+
+        // Host polls heartbeat -> receives PendingTunnels instruction
+        var hb = await (await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            hostEnroll.DeviceId, hostEnroll.DeviceSecret, "1.0.0", "Windows Server 2022",
+            null, "192.168.1.50:51820", "Symmetric NAT", ConnectionType.Relay, 15)))
+            .Content.ReadFromJsonAsync<DeviceHeartbeatResponse>();
+        Assert.NotNull(hb?.PendingTunnels);
+        Assert.Single(hb!.PendingTunnels!);
+        Assert.Equal(connResp.ConnectionSessionId, hb.PendingTunnels![0].SessionId);
+
+        // Verify WebSocket Relay pairs Laptop + Host (even when Laptop sends initial bytes before Host joins)
+        using var relayFactory = new WebApplicationFactory<RelayProgram>();
+        var wsClient = relayFactory.Server.CreateWebSocketClient();
+
+        using var laptopWs = await wsClient.ConnectAsync(
+            new Uri($"ws://localhost/relay?token={Uri.EscapeDataString(connResp.RelayToken!)}&deviceId={laptopId}"),
+            CancellationToken.None);
+
+        var handshakeBytes = Encoding.UTF8.GetBytes("RDP-X224-INIT");
+        await laptopWs.SendAsync(handshakeBytes, WebSocketMessageType.Binary, true, CancellationToken.None);
+
+        using var hostWs = await wsClient.ConnectAsync(
+            new Uri($"ws://localhost/relay?token={Uri.EscapeDataString(connResp.RelayToken!)}&deviceId={hostEnroll.DeviceId}"),
+            CancellationToken.None);
+
+        var buf = new byte[1024];
+        var recv = await hostWs.ReceiveAsync(buf, CancellationToken.None);
+        Assert.Equal("RDP-X224-INIT", Encoding.UTF8.GetString(buf, 0, recv.Count));
+    }
+}

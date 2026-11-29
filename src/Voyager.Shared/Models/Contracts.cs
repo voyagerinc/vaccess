@@ -1,0 +1,402 @@
+namespace Voyager.Shared.Models;
+
+public sealed record RegisterRequest(
+    string Email,
+    string Password,
+    string FullName,
+    string OrganizationName
+);
+
+public sealed record LoginRequest(
+    string Email,
+    string Password,
+    string? TotpCode = null,
+    Guid? OrganizationId = null
+);
+
+public sealed record AuthResponse(
+    bool RequiresMfa,
+    string? AccessToken,
+    string? RefreshToken,
+    DateTimeOffset? ExpiresAt,
+    UserDto? User,
+    List<OrganizationMembershipDto> Organizations
+);
+
+public sealed record RefreshTokenRequest(string RefreshToken, Guid? OrganizationId = null);
+
+public sealed record PasswordResetRequest(string Email);
+
+public sealed record PasswordResetConfirmRequest(string Email, string ResetToken, string NewPassword);
+
+public sealed record MfaSetupResponse(string SecretBase32, string OtpAuthUri, List<string> RecoveryCodes);
+
+public sealed record MfaVerifyRequest(string Code);
+
+public sealed record SessionDto(
+    Guid Id,
+    string DeviceInfo,
+    string IpAddress,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    bool IsCurrent
+);
+
+public sealed record UserDto(
+    Guid Id,
+    string Email,
+    string FullName,
+    bool MfaEnabled,
+    string Status
+);
+
+public sealed record OrganizationDto(
+    Guid Id,
+    string Name,
+    string Status,
+    LicensePlan Plan,
+    string SubnetCidr,
+    DateTimeOffset CreatedAt
+);
+
+public sealed record OrganizationMembershipDto(
+    Guid OrganizationId,
+    string OrganizationName,
+    OrganizationRole Role,
+    string Status
+);
+
+public sealed record CreateOrganizationRequest(string Name);
+
+public sealed record InviteMemberRequest(string Email, string FullName, OrganizationRole Role, string? TemporaryPassword = null);
+
+public sealed record UpdateMemberRoleRequest(OrganizationRole Role, string Status);
+
+public sealed record MemberDto(
+    Guid UserId,
+    string Email,
+    string FullName,
+    OrganizationRole Role,
+    bool MfaEnabled,
+    string Status,
+    DateTimeOffset JoinedAt
+);
+
+public sealed record CreateEnrollmentTokenRequest(
+    string Label,
+    bool AutoApprove = false,
+    int MaxUses = 5,
+    int ExpiresInHours = 24
+);
+
+public sealed record EnrollmentTokenDto(
+    Guid Id,
+    string Token,
+    string Label,
+    bool AutoApprove,
+    int MaxUses,
+    int UsesCount,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset CreatedAt
+);
+
+public sealed record DeviceEnrollRequest(
+    string Hostname,
+    string DisplayName,
+    string OsVersion,
+    string AgentVersion,
+    string HardwareFingerprint,
+    string WireGuardPublicKey,
+    string? EnrollmentToken = null,
+    string? PublicEndpoint = null,
+    List<string>? Tags = null
+);
+
+public sealed record DeviceEnrollResponse(
+    Guid DeviceId,
+    Guid OrganizationId,
+    string OrganizationName,
+    string DeviceSecret,
+    DeviceStatus Status,
+    string PrivateOverlayIp,
+    string SubnetCidr
+);
+
+public sealed record DeviceHeartbeatRequest(
+    Guid DeviceId,
+    string DeviceSecret,
+    string AgentVersion,
+    string OsVersion,
+    string? PublicEndpoint,
+    string? LocalEndpoint,
+    string? NatType,
+    ConnectionType ActiveConnectionType,
+    int? LatencyMs
+);
+
+public sealed record PendingTunnelInstruction(
+    Guid SessionId,
+    Guid SourceDeviceId,
+    string RelayEndpoint,
+    string RelayWebSocketEndpoint,
+    string RelayToken,
+    int TargetRdpPort = 3389
+);
+
+public sealed record DeviceHeartbeatResponse(
+    DeviceStatus Status,
+    string PrivateOverlayIp,
+    bool Revoked,
+    List<PeerConfigDto> Peers,
+    string? LatestAgentVersion,
+    DateTimeOffset ServerTimeUtc,
+    List<PendingTunnelInstruction>? PendingTunnels = null
+);
+
+public sealed record DeviceDto(
+    Guid Id,
+    Guid OrganizationId,
+    string OrganizationName,
+    string Hostname,
+    string DisplayName,
+    string OsVersion,
+    string AgentVersion,
+    DeviceStatus Status,
+    string PrivateOverlayIp,
+    string WireGuardPublicKey,
+    string? PublicEndpoint,
+    string? LocalEndpoint,
+    string? NatType,
+    ConnectionType ConnectionType,
+    int? LatencyMs,
+    DateTimeOffset? LastSeen,
+    DateTimeOffset CreatedAt,
+    List<string> Tags
+);
+
+public sealed record UpdateDeviceRequest(
+    string? DisplayName,
+    List<string>? Tags
+);
+
+public sealed record PeerConfigDto(
+    Guid DeviceId,
+    string Hostname,
+    string PrivateOverlayIp,
+    string WireGuardPublicKey,
+    string? PublicEndpoint,
+    string? LocalEndpoint,
+    int PersistentKeepaliveSeconds,
+    string? RelayEndpoint,
+    string? RelayToken
+);
+
+public sealed record ConnectDeviceRequest(
+    Guid SourceDeviceId,
+    Guid TargetDeviceId,
+    bool PreferDirect = true
+);
+
+public sealed record ConnectDeviceResponse(
+    Guid ConnectionSessionId,
+    bool Authorized,
+    string? DenialReason,
+    DeviceDto? TargetDevice,
+    PeerConfigDto? PeerConfig,
+    string? RelayEndpoint,
+    string? RelayWebSocketEndpoint,
+    string? RelayToken,
+    ConnectionType RecommendedPath,
+    int TargetRdpPort = 3389
+);
+
+public sealed record AccessPolicyDto(
+    Guid Id,
+    Guid OrganizationId,
+    string Name,
+    string Description,
+    bool IsEnabled,
+    List<Guid> AllowedUserIds,
+    List<Guid> AllowedDeviceIds,
+    List<string> AllowedTags,
+    bool AllowRdp,
+    DateTimeOffset CreatedAt
+);
+
+public sealed record UpsertAccessPolicyRequest(
+    string Name,
+    string Description,
+    bool IsEnabled,
+    List<Guid> AllowedUserIds,
+    List<Guid> AllowedDeviceIds,
+    List<string> AllowedTags,
+    bool AllowRdp = true
+);
+
+public sealed record LicenseDto(
+    Guid Id,
+    Guid OrganizationId,
+    LicensePlan Plan,
+    LicenseStatus Status,
+    int DeviceLimit,
+    int ActiveDevices,
+    DateTimeOffset StartsAt,
+    DateTimeOffset ExpiresAt,
+    int OfflineGraceHours,
+    string MaskedKey,
+    bool AllowAuditExport,
+    bool AllowRelayFallback,
+    bool AllowSelfHosted
+);
+
+public sealed record ActivateLicenseRequest(string LicenseKey);
+
+public sealed record GenerateLicenseRequest(
+    string CustomerName,
+    string CustomerEmail,
+    LicensePlan Plan,
+    int DeviceLimit,
+    int DurationDays = 365,
+    int OfflineGraceHours = 72,
+    bool AllowSelfHosted = false,
+    Guid? TargetOrganizationId = null
+);
+
+public sealed record IssuedLicenseDto(
+    Guid Id,
+    string LicenseKey,
+    string CustomerName,
+    string CustomerEmail,
+    LicensePlan Plan,
+    int DeviceLimit,
+    int DurationDays,
+    int OfflineGraceHours,
+    bool AllowSelfHosted,
+    Guid? TargetOrganizationId,
+    Guid? RedeemedOrganizationId,
+    string Status,
+    string IssuedByEmail,
+    DateTimeOffset IssuedAt,
+    DateTimeOffset? RedeemedAt
+);
+
+public sealed record AuditEventDto(
+    Guid Id,
+    Guid OrganizationId,
+    string ActorEmail,
+    string Action,
+    string TargetType,
+    string TargetId,
+    string Outcome,
+    string SourceIp,
+    string Details,
+    DateTimeOffset Timestamp
+);
+
+public sealed record ConnectionEventDto(
+    Guid Id,
+    Guid OrganizationId,
+    string UserEmail,
+    Guid SourceDeviceId,
+    string SourceDeviceName,
+    Guid TargetDeviceId,
+    string TargetDeviceName,
+    ConnectionType ConnectionType,
+    string Result,
+    string? FailureReason,
+    DateTimeOffset Timestamp
+);
+
+public sealed record SystemHealthDto(
+    string Status,
+    string ControlApiVersion,
+    string DatabaseProvider,
+    bool DatabaseHealthy,
+    int TotalOrganizations,
+    int TotalDevices,
+    int OnlineDevices,
+    int PendingDevices,
+    List<RelayStatusDto> Relays,
+    Dictionary<string, int> AgentVersionDistribution,
+    DateTimeOffset CheckedAtUtc
+);
+
+public sealed record RelayStatusDto(
+    string Name,
+    string Endpoint,
+    string WebSocketEndpoint,
+    bool Healthy,
+    int ActiveSessions,
+    long BytesRelayed,
+    DateTimeOffset LastHeartbeatUtc
+);
+
+public sealed record RelayRegisterRequest(
+    string Name,
+    string Endpoint,
+    string WebSocketEndpoint,
+    string SharedSecret,
+    int ActiveSessions,
+    long BytesRelayed
+);
+
+public sealed record RedactedDiagnosticsBundle(
+    DateTimeOffset ExportedAtUtc,
+    Guid OrganizationId,
+    string OrganizationName,
+    SystemHealthDto SystemHealth,
+    LicenseDto License,
+    List<DeviceDto> Devices,
+    List<ConnectionEventDto> RecentConnections,
+    List<AuditEventDto> RecentAuditEvents,
+    string Note
+);
+
+public sealed record AgentStatusSnapshot(
+    bool ServiceRunning,
+    Guid? DeviceId,
+    Guid? OrganizationId,
+    string Hostname,
+    string AgentVersion,
+    DeviceStatus Status,
+    string PrivateOverlayIp,
+    string PublicKey,
+    string? PublicEndpoint,
+    string? NatType,
+    bool WireGuardInstalled,
+    string TransportMode,
+    ConnectionType ActiveConnectionType,
+    DateTimeOffset? LastHeartbeatUtc,
+    string? LastError,
+    List<ActiveTunnelInfo> ActiveTunnels,
+    List<string> RecentLogs
+);
+
+public sealed record ActiveTunnelInfo(
+    Guid TargetDeviceId,
+    string TargetHostname,
+    string TargetOverlayIp,
+    string LocalForwardEndpoint,
+    ConnectionType ConnectionType,
+    int? LatencyMs,
+    DateTimeOffset EstablishedAtUtc
+);
+
+public sealed record AgentConnectCommand(
+    Guid TargetDeviceId,
+    string TargetHostname,
+    string TargetOverlayIp,
+    string TargetPublicKey,
+    string? DirectEndpoint,
+    string? RelayEndpoint,
+    string? RelayWebSocketEndpoint,
+    string? RelayToken,
+    int TargetRdpPort = 3389
+);
+
+public sealed record AgentEnrollCommand(
+    string ControlApiUrl,
+    string EnrollmentToken,
+    string? DisplayName,
+    List<string>? Tags
+);
