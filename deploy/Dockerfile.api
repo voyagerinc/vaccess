@@ -3,11 +3,28 @@ WORKDIR /src
 COPY Directory.Build.props ./
 COPY src/Voyager.Shared/Voyager.Shared.csproj src/Voyager.Shared/
 COPY src/Voyager.ControlApi/Voyager.ControlApi.csproj src/Voyager.ControlApi/
+COPY src/Voyager.Agent/Voyager.Agent.csproj src/Voyager.Agent/
+COPY src/Voyager.Desktop/Voyager.Desktop.csproj src/Voyager.Desktop/
+
 RUN dotnet restore src/Voyager.ControlApi/Voyager.ControlApi.csproj
+RUN dotnet restore src/Voyager.Agent/Voyager.Agent.csproj -r win-x64
+RUN dotnet restore src/Voyager.Desktop/Voyager.Desktop.csproj -r win-x64
 
 COPY src/Voyager.Shared/ src/Voyager.Shared/
 COPY src/Voyager.ControlApi/ src/Voyager.ControlApi/
+COPY src/Voyager.Agent/ src/Voyager.Agent/
+COPY src/Voyager.Desktop/ src/Voyager.Desktop/
+COPY installer/ installer/
+
 RUN dotnet publish src/Voyager.ControlApi/Voyager.ControlApi.csproj -c Release -o /app/publish --no-restore
+RUN dotnet publish src/Voyager.Agent/Voyager.Agent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o /app/win-bundle/publish/agent --no-restore
+RUN dotnet publish src/Voyager.Desktop/Voyager.Desktop.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o /app/win-bundle/publish/desktop --no-restore
+RUN mkdir -p /app/win-bundle/installer && cp installer/*.ps1 /app/win-bundle/installer/
+
+RUN mkdir -p /app/publish/downloads && \
+    apt-get update && apt-get install -y --no-install-recommends zip && rm -rf /var/lib/apt/lists/* && \
+    cd /app/win-bundle && zip -r /app/publish/downloads/VoyagerRemoteAccess-win-x64.zip . && \
+    cd /app/win-bundle/publish/desktop && zip -r /app/publish/downloads/VoyagerDesktop-win-x64.zip .
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
 WORKDIR /app

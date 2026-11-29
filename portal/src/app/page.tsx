@@ -786,10 +786,31 @@ export default function VoyagerAdminPortal() {
         {/* DEVICES TAB */}
         {tab === "devices" && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <h3 className="font-semibold text-sm mb-3">
-                Enroll Windows Server / Desktop Agent
-              </h3>
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-sm">
+                    Download &amp; Enroll Windows Server / Desktop / Laptop
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Install the Agent service on office servers/desktops, and use the Desktop Client on your laptop.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`${getApiBase()}/api/downloads/windows-agent.zip`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-300"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Server Agent + Desktop (.zip)
+                  </a>
+                  <a
+                    href={`${getApiBase()}/api/downloads/windows-desktop.zip`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Laptop Client Only (.zip)
+                  </a>
+                </div>
+              </div>
               <form onSubmit={handleCreateToken} className="flex flex-wrap gap-3 items-center">
                 <input
                   value={newTokenLabel}
@@ -819,16 +840,16 @@ export default function VoyagerAdminPortal() {
                     One-time Token: <code>{createdRawToken}</code>
                   </div>
                   <div className="text-slate-300">
-                    1. Full Windows Service Install (on target Server/Desktop):
-                  </div>
-                  <div className="text-slate-400 font-mono break-all">
-                    .\installer\Install-VoyagerAgent.ps1 -ControlApiUrl &quot;{getApiBase()}&quot; -EnrollmentToken &quot;{createdRawToken}&quot;
-                  </div>
-                  <div className="text-slate-300 pt-1">
-                    2. Cloud Bootstrap Re-Enroll (if Agent is already installed):
+                    1. One-Command Cloud Install &amp; Enroll (run as Administrator on target Server/Desktop):
                   </div>
                   <div className="text-slate-400 font-mono break-all">
                     irm &quot;{getApiBase()}/api/downloads/install.ps1?token={createdRawToken}&quot; | iex
+                  </div>
+                  <div className="text-slate-300 pt-1">
+                    2. Or download the .zip above, extract it, and run as Administrator:
+                  </div>
+                  <div className="text-slate-400 font-mono break-all">
+                    .\installer\Install-VoyagerAgent.ps1 -ControlApiUrl &quot;{getApiBase()}&quot; -EnrollmentToken &quot;{createdRawToken}&quot;
                   </div>
                   <button
                     onClick={() => navigator.clipboard.writeText(createdRawToken)}
