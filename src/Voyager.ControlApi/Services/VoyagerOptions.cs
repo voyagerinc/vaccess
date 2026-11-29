@@ -13,4 +13,7 @@ public sealed class VoyagerOptions
     public string DefaultRelayWebSocketEndpoint { get; set; } = "ws://127.0.0.1:51822/relay";
     public string LatestAgentVersion { get; set; } = "1.0.0";
     public bool SeedDemoData { get; set; } = true;
+    public string? BootstrapAdminEmail { get; set; }
+    public string? BootstrapAdminPassword { get; set; }
+    public string BootstrapOrganizationName { get; set; } = "Voyager";
 }

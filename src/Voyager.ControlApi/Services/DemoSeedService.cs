@@ -30,6 +30,12 @@ public sealed class DemoSeedService(
             await db.SaveChangesAsync(ct);
         }
 
+        if (!string.IsNullOrWhiteSpace(_options.BootstrapAdminEmail) &&
+            !string.IsNullOrWhiteSpace(_options.BootstrapAdminPassword))
+        {
+            await EnsureBootstrapAdminAsync(_options.BootstrapAdminEmail, _options.BootstrapAdminPassword, _options.BootstrapOrganizationName, ct);
+        }
+
         if (!_options.SeedDemoData || await db.Organizations.AnyAsync(ct))
             return;
 
@@ -43,14 +49,21 @@ public sealed class DemoSeedService(
         };
         db.Organizations.Add(org);
 
+        var adminEmail = string.IsNullOrWhiteSpace(_options.BootstrapAdminEmail)
+            ? "sales@voyager.co.in"
+            : _options.BootstrapAdminEmail.Trim();
+        var adminPassword = string.IsNullOrWhiteSpace(_options.BootstrapAdminPassword)
+            ? "Diya@1978#"
+            : _options.BootstrapAdminPassword;
+
         var admin = new UserEntity
         {
-            Email = "admin@voyager.local",
-            NormalizedEmail = "ADMIN@VOYAGER.LOCAL",
+            Email = adminEmail,
+            NormalizedEmail = adminEmail.ToUpperInvariant(),
             FullName = "Voyager Administrator",
             Status = "Active"
         };
-        admin.PasswordHash = SecurityHelpers.HashPassword(admin, "VoyagerAdmin!2026");
+        admin.PasswordHash = SecurityHelpers.HashPassword(admin, adminPassword);
 
         var standardUser = new UserEntity
         {
@@ -178,6 +191,87 @@ public sealed class DemoSeedService(
         });
 
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("Seeded demo organization 'Voyager Demo Corp' (admin@voyager.local / VoyagerAdmin!2026).");
+        logger.LogInformation("Seeded demo organization 'Voyager Demo Corp' ({AdminEmail}).", adminEmail);
+    }
+
+    private async Task EnsureBootstrapAdminAsync(string email, string password, string orgName, CancellationToken ct)
+    {
+        var cleanEmail = email.Trim();
+        var normEmail = cleanEmail.ToUpperInvariant();
+
+        var org = await db.Organizations.FirstOrDefaultAsync(ct);
+        if (org is null)
+        {
+            org = new OrganizationEntity
+            {
+                Name = string.IsNullOrWhiteSpace(orgName) ? "Voyager" : orgName.Trim(),
+                Status = "Active",
+                Plan = LicensePlan.Business,
+                SubnetThirdOctet = 10,
+                NextHostOctet = 10
+            };
+            db.Organizations.Add(org);
+            await db.SaveChangesAsync(ct);
+
+            db.Licenses.Add(new LicenseEntity
+            {
+                OrganizationId = org.Id,
+                Plan = LicensePlan.Business,
+                Status = LicenseStatus.Active,
+                DeviceLimit = 100,
+                StartsAt = DateTimeOffset.UtcNow,
+                ExpiresAt = DateTimeOffset.UtcNow.AddDays(365),
+                OfflineGraceHours = 72,
+                LicenseKeyHash = SecurityHelpers.Sha256Hex($"BOOTSTRAP-{org.Id:N}"),
+                MaskedKey = "VOY-BIZ-ADMIN",
+                AllowAuditExport = true,
+                AllowRelayFallback = true,
+                AllowSelfHosted = true
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
+        if (user is null)
+        {
+            user = new UserEntity
+            {
+                Email = cleanEmail,
+                NormalizedEmail = normEmail,
+                FullName = "Voyager Administrator",
+                Status = "Active"
+            };
+            user.PasswordHash = SecurityHelpers.HashPassword(user, password);
+            db.Users.Add(user);
+            await db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            user.PasswordHash = SecurityHelpers.HashPassword(user, password);
+            user.Status = "Active";
+            await db.SaveChangesAsync(ct);
+        }
+
+        var membership = await db.Memberships.FirstOrDefaultAsync(
+            m => m.OrganizationId == org.Id && m.UserId == user.Id, ct);
+        if (membership is null)
+        {
+            db.Memberships.Add(new MembershipEntity
+            {
+                OrganizationId = org.Id,
+                UserId = user.Id,
+                Role = OrganizationRole.Owner,
+                Status = "Active"
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        else if (membership.Role != OrganizationRole.Owner || membership.Status != "Active")
+        {
+            membership.Role = OrganizationRole.Owner;
+            membership.Status = "Active";
+            await db.SaveChangesAsync(ct);
+        }
+
+        logger.LogInformation("Bootstrapped admin user '{AdminEmail}' for organization '{OrgName}'.", cleanEmail, org.Name);
     }
 }

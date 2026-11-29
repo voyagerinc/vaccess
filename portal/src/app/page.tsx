@@ -59,8 +59,8 @@ export default function VoyagerAdminPortal() {
 
   // Login / Register state
   const [isRegisterMode, setIsRegisterMode] = useState(false);
-  const [email, setEmail] = useState("admin@voyager.local");
-  const [password, setPassword] = useState("VoyagerAdmin!2026");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [orgName, setOrgName] = useState("");
   const [totpCode, setTotpCode] = useState("");

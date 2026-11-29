@@ -26,7 +26,7 @@
                              BorderBrush="{StaticResource BorderSubtle}" />
 
                     <TextBlock Text="Email" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,0,0,4" />
-                    <TextBox x:Name="EmailBox" Text="admin@voyager.local" Padding="10,8" Margin="0,0,0,12"
+                    <TextBox x:Name="EmailBox" Text="" Padding="10,8" Margin="0,0,0,12"
                              Background="{StaticResource BgElevated}" Foreground="{StaticResource TextPrimary}"
                              BorderBrush="{StaticResource BorderSubtle}" />
 
@@ -47,9 +47,6 @@
 
                     <Button x:Name="SignInButton" Content="Sign In" Style="{StaticResource PrimaryButton}"
                             Click="SignInButton_Click" Height="38" />
-
-                    <TextBlock Text="Demo account: admin@voyager.local / VoyagerAdmin!2026"
-                               Foreground="{StaticResource TextMuted}" FontSize="11" HorizontalAlignment="Center" Margin="0,14,0,0" />
                 </StackPanel>
             </Border>
         </Grid>

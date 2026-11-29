@@ -34,6 +34,9 @@ services:
       Voyager__DefaultRelayEndpoint: ${VOYAGER_PUBLIC_RELAY_UDP:-vaccess.voyager.co.in:51821}
       Voyager__DefaultRelayWebSocketEndpoint: ${VOYAGER_PUBLIC_RELAY_WS:-wss://vaccess.voyager.co.in/relay}
       Voyager__SeedDemoData: ${VOYAGER_SEED_DEMO:-false}
+      Voyager__BootstrapAdminEmail: ${VOYAGER_ADMIN_EMAIL:-}
+      Voyager__BootstrapAdminPassword: ${VOYAGER_ADMIN_PASSWORD:-}
+      Voyager__BootstrapOrganizationName: ${VOYAGER_ORG_NAME:-Voyager}
       Cors__AllowedOrigins__0: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
       Cors__AllowedOrigins__1: http://localhost:3000
     ports:

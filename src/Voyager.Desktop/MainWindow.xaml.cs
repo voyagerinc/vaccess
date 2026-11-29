@@ -50,7 +50,6 @@ public partial class MainWindow : Window
 
         _desktopSettings = LocalRelayBridge.LoadSettings();
         ApiUrlBox.Text = _desktopSettings.ControlApiUrl;
-        PasswordBox.Password = "VoyagerAdmin!2026";
 
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
