@@ -786,32 +786,70 @@ export default function VoyagerAdminPortal() {
         {/* DEVICES TAB */}
         {tab === "devices" && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-sm">
-                    Download &amp; Enroll Windows Server / Desktop / Laptop
-                  </h3>
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-5">
+              <div>
+                <h3 className="font-semibold text-sm">
+                  Download Software (Server / Target PC &amp; Remote Laptop)
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Download and run the installer on the target office server/desktop, and install the Remote Client on your laptop.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2.5">
+                  <div className="text-xs font-semibold text-sky-300 uppercase tracking-wide">
+                    1. Target Server / Office Computer
+                  </div>
                   <p className="text-xs text-slate-400">
-                    Install the Agent service on office servers/desktops, and use the Desktop Client on your laptop.
+                    Runs unattended as a Windows Service so this server/desktop can be accessed via RDP without a static IP.
                   </p>
+                  <a
+                    href={`${getApiBase()}/api/downloads/server-setup.zip${createdRawToken ? `?token=${encodeURIComponent(createdRawToken)}` : ""}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {createdRawToken
+                      ? "Download Pre-Configured Server Installer (.zip)"
+                      : "Download Server Installer (.zip)"}
+                  </a>
+                  <div className="text-[11px] text-slate-400">
+                    Extract the zip and double-click <code>Install-VoyagerServer.cmd</code>.
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={`${getApiBase()}/api/downloads/windows-agent.zip`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-300"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Server Agent + Desktop (.zip)
-                  </a>
-                  <a
-                    href={`${getApiBase()}/api/downloads/windows-desktop.zip`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Laptop Client Only (.zip)
-                  </a>
+
+                <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2.5">
+                  <div className="text-xs font-semibold text-emerald-300 uppercase tracking-wide">
+                    2. Remote Laptop / Travel Client
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Install on any Windows laptop to sign in from anywhere and launch RDP to your approved servers.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={`${getApiBase()}/api/downloads/Voyager.Desktop.exe`}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Download Laptop Client (.exe)
+                    </a>
+                    <a
+                      href={`${getApiBase()}/api/downloads/remote-client.zip`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200"
+                    >
+                      <Download className="w-3.5 h-3.5" /> .zip
+                    </a>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Double-click <code>Voyager.Desktop.exe</code>, sign in, and click <strong>Connect via RDP</strong>.
+                  </div>
                 </div>
               </div>
-              <form onSubmit={handleCreateToken} className="flex flex-wrap gap-3 items-center">
+
+              <div className="border-t border-slate-800 pt-4">
+                <div className="text-xs font-semibold text-slate-300 mb-2">
+                  Generate Server Enrollment Token (Optional: auto-embeds into the Server Installer download above)
+                </div>
+                <form onSubmit={handleCreateToken} className="flex flex-wrap gap-3 items-center">
                 <input
                   value={newTokenLabel}
                   onChange={(e) => setNewTokenLabel(e.target.value)}
@@ -833,30 +871,31 @@ export default function VoyagerAdminPortal() {
                   <Plus className="w-3.5 h-3.5" /> Generate Enrollment Token
                 </button>
               </form>
+              </div>
 
               {createdRawToken && (
                 <div className="mt-4 rounded-lg border border-sky-500/40 bg-slate-950 p-3 text-xs space-y-2">
                   <div className="text-sky-300 font-semibold">
-                    One-time Token: <code>{createdRawToken}</code>
+                    Enrollment Token: <code>{createdRawToken}</code>
                   </div>
                   <div className="text-slate-300">
-                    1. One-Command Cloud Install &amp; Enroll (run as Administrator on target Server/Desktop):
+                    Click <strong>Download Pre-Configured Server Installer (.zip)</strong> above — this token is already embedded inside the download, or copy it below if running <code>Install-VoyagerServer.cmd</code> manually.
                   </div>
-                  <div className="text-slate-400 font-mono break-all">
-                    irm &quot;{getApiBase()}/api/downloads/install.ps1?token={createdRawToken}&quot; | iex
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard.writeText(createdRawToken)}
+                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    >
+                      <Copy className="w-3 h-3" /> Copy Token
+                    </button>
+                    <a
+                      href={`${getApiBase()}/api/downloads/server-setup.zip?token=${encodeURIComponent(createdRawToken)}`}
+                      className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                    >
+                      <Download className="w-3 h-3" /> Direct Server Setup Link (with token)
+                    </a>
                   </div>
-                  <div className="text-slate-300 pt-1">
-                    2. Or download the .zip above, extract it, and run as Administrator:
-                  </div>
-                  <div className="text-slate-400 font-mono break-all">
-                    .\installer\Install-VoyagerAgent.ps1 -ControlApiUrl &quot;{getApiBase()}&quot; -EnrollmentToken &quot;{createdRawToken}&quot;
-                  </div>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(createdRawToken)}
-                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
-                  >
-                    <Copy className="w-3 h-3" /> Copy Token
-                  </button>
                 </div>
               )}
             </div>

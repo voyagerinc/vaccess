@@ -19,10 +19,13 @@ COPY installer/ installer/
 RUN dotnet publish src/Voyager.ControlApi/Voyager.ControlApi.csproj -c Release -o /app/publish --no-restore
 RUN dotnet publish src/Voyager.Agent/Voyager.Agent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o /app/win-bundle/publish/agent --no-restore
 RUN dotnet publish src/Voyager.Desktop/Voyager.Desktop.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o /app/win-bundle/publish/desktop --no-restore
-RUN mkdir -p /app/win-bundle/installer && cp installer/*.ps1 /app/win-bundle/installer/
+RUN mkdir -p /app/win-bundle/installer && \
+    cp installer/*.ps1 /app/win-bundle/installer/ && \
+    cp installer/Install-VoyagerServer.cmd /app/win-bundle/Install-VoyagerServer.cmd
 
 RUN mkdir -p /app/publish/downloads && \
     apt-get update && apt-get install -y --no-install-recommends zip && rm -rf /var/lib/apt/lists/* && \
+    cp /app/win-bundle/publish/desktop/Voyager.Desktop.exe /app/publish/downloads/Voyager.Desktop.exe && \
     cd /app/win-bundle && zip -r /app/publish/downloads/VoyagerRemoteAccess-win-x64.zip . && \
     cd /app/win-bundle/publish/desktop && zip -r /app/publish/downloads/VoyagerDesktop-win-x64.zip .
 
