@@ -78,6 +78,8 @@
                         <ComboBox x:Name="OrgSelector" Width="200" Margin="0,0,10,0" DisplayMemberPath="OrganizationName"
                                   SelectionChanged="OrgSelector_SelectionChanged" />
                         <TextBlock x:Name="UserEmailText" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12" />
+                        <Button x:Name="UpdateClientButton" Content="Update Available" Visibility="Collapsed"
+                                Style="{StaticResource PrimaryButton}" Click="UpdateClientButton_Click" Margin="0,0,8,0" />
                         <Button Content="Refresh" Style="{StaticResource SecondaryButton}" Click="RefreshAll_Click" Margin="0,0,8,0" />
                         <Button Content="Minimize to Tray" Style="{StaticResource SecondaryButton}" Click="MinimizeToTray_Click" />
                     </StackPanel>

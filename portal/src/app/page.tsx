@@ -34,6 +34,7 @@ import {
   AuditEventDto,
   ConnectionEventDto,
   SystemHealthDto,
+  AgentReleaseDto,
   DEVICE_STATUS_LABELS,
   ROLE_LABELS,
   CONNECTION_TYPE_LABELS,
@@ -89,6 +90,10 @@ export default function VoyagerAdminPortal() {
     logs: string[];
   } | null>(null);
   const [deployPolling, setDeployPolling] = useState(false);
+  const [agentManifest, setAgentManifest] = useState<AgentReleaseDto | null>(null);
+  const [relVersion, setRelVersion] = useState("1.0.0");
+  const [relNotes, setRelNotes] = useState("");
+  const [relAutoUpdate, setRelAutoUpdate] = useState(false);
 
   // Action forms
   const [newTokenLabel, setNewTokenLabel] = useState("Windows Server Onboarding");
@@ -177,6 +182,16 @@ export default function VoyagerAdminPortal() {
       } catch {
         setDeployStatus(null);
       }
+
+      try {
+        const man = await apiRequest<AgentReleaseDto>("/api/system/agent-manifest", {}, token);
+        setAgentManifest(man);
+        setRelVersion(man.version);
+        setRelNotes(man.releaseNotes);
+        setRelAutoUpdate(man.autoUpdateEnabled);
+      } catch {
+        setAgentManifest(null);
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load data");
     }
@@ -224,6 +239,58 @@ export default function VoyagerAdminPortal() {
       setDeployPolling(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to trigger server action");
+    }
+  }
+
+  async function handlePublishRelease(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const updated = await apiRequest<AgentReleaseDto>(
+        "/api/system/agent-release",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            version: relVersion,
+            releaseNotes: relNotes,
+            autoUpdateEnabled: relAutoUpdate,
+          }),
+        },
+        token
+      );
+      setAgentManifest(updated);
+      setNotice(`Published Client/Agent release v${updated.version}.`);
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to publish release");
+    }
+  }
+
+  async function handlePushDeviceUpdate(deviceId: string) {
+    setError(null);
+    try {
+      const res = await apiRequest<{ queued: boolean; targetVersion: string }>(
+        `/api/devices/${deviceId}/request-update`,
+        { method: "POST" },
+        token
+      );
+      setNotice(`Queued agent update to v${res.targetVersion}. It will install on the device's next heartbeat.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to queue device update");
+    }
+  }
+
+  async function handlePushFleetUpdate() {
+    setError(null);
+    try {
+      const res = await apiRequest<{ queuedCount: number; targetVersion: string }>(
+        "/api/devices/request-update-all",
+        { method: "POST" },
+        token
+      );
+      setNotice(`Queued update to v${res.targetVersion} for ${res.queuedCount} outdated device(s).`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to queue fleet update");
     }
   }
 
@@ -1007,11 +1074,24 @@ export default function VoyagerAdminPortal() {
                       <td className="p-3">{CONNECTION_TYPE_LABELS[d.connectionType]}</td>
                       <td className="p-3 text-slate-400">
                         {d.osVersion} · v{d.agentVersion}
+                        {agentManifest && d.agentVersion !== agentManifest.version && d.status !== 4 && (
+                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                            Update v{agentManifest.version}
+                          </span>
+                        )}
                       </td>
                       <td
                         className="p-3 text-right space-x-2"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        {agentManifest && d.agentVersion !== agentManifest.version && d.status !== 4 && (
+                          <button
+                            onClick={() => handlePushDeviceUpdate(d.id)}
+                            className="rounded bg-sky-600 px-2.5 py-1 text-white"
+                          >
+                            Update Agent
+                          </button>
+                        )}
                         {d.status === 0 && (
                           <button
                             onClick={() => handleDeviceAction(d.id, "approve")}
@@ -1564,6 +1644,84 @@ export default function VoyagerAdminPortal() {
                 )}
               </div>
             )}
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">
+                    Client &amp; Server Agent Update Manager (License Server)
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Publish client/agent updates from the License Server and push them to connected Windows servers &amp; laptops.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handlePushFleetUpdate}
+                  className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white"
+                >
+                  Push Update to All Outdated Devices
+                </button>
+              </div>
+
+              {agentManifest && (
+                <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs space-y-1">
+                  <div>
+                    Active Target Version: <code className="text-sky-300 font-bold">v{agentManifest.version}</code>{" "}
+                    · Auto-Update: <span className={agentManifest.autoUpdateEnabled ? "text-emerald-400" : "text-slate-400"}>{agentManifest.autoUpdateEnabled ? "Enabled" : "Manual Push"}</span>
+                  </div>
+                  <div className="text-slate-400 break-all">
+                    Package SHA-256: <code>{agentManifest.sha256 || "Available after Docker build"}</code>
+                  </div>
+                  <div className="text-slate-400">
+                    Fleet Versions:{" "}
+                    {Object.entries(health.agentVersionDistribution)
+                      .map(([v, c]) => `v${v} (${c})`)
+                      .join(", ") || "None"}
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handlePublishRelease} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1">Target Client / Agent Version</label>
+                    <input
+                      value={relVersion}
+                      onChange={(e) => setRelVersion(e.target.value)}
+                      placeholder="1.0.1"
+                      className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono"
+                      required
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-slate-400 mb-1">Release Notes</label>
+                    <input
+                      value={relNotes}
+                      onChange={(e) => setRelNotes(e.target.value)}
+                      placeholder="Security & connectivity improvements"
+                      className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={relAutoUpdate}
+                      onChange={(e) => setRelAutoUpdate(e.target.checked)}
+                    />
+                    Auto-update connected Windows Server Agents to this version on heartbeat
+                  </label>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Publish Client/Agent Release
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
       </main>

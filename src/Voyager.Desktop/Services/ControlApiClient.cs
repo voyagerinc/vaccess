@@ -129,6 +129,20 @@ public sealed class ControlApiClient
         return await resp.Content.ReadAsStringAsync();
     }
 
+    public async Task<AgentReleaseDto?> GetAgentManifestAsync()
+    {
+        try
+        {
+            using var resp = await _http.GetAsync($"{BaseUrl}/api/system/agent-manifest");
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<AgentReleaseDto>(JsonOpts);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public async Task<(bool Ok, string Message)> CreateEnrollmentTokenAndEnrollUrlAsync()
     {
         try

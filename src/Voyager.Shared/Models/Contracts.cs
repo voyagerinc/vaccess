@@ -143,6 +143,33 @@ public sealed record PendingTunnelInstruction(
     int TargetRdpPort = 3389
 );
 
+public sealed record AgentUpdateInstruction(
+    string Version,
+    string PackageUrl,
+    string? Sha256,
+    string? ReleaseNotes
+);
+
+public sealed record AgentReleaseDto(
+    string Version,
+    string MinimumSupportedVersion,
+    string ReleaseNotes,
+    string PackageUrl,
+    string DesktopDownloadUrl,
+    string? Sha256,
+    bool AutoUpdateEnabled,
+    DateTimeOffset UpdatedAtUtc,
+    string UpdatedByEmail
+);
+
+public sealed record PublishAgentReleaseRequest(
+    string Version,
+    string ReleaseNotes,
+    bool AutoUpdateEnabled,
+    string? PackageUrl = null,
+    string? DesktopDownloadUrl = null
+);
+
 public sealed record DeviceHeartbeatResponse(
     DeviceStatus Status,
     string PrivateOverlayIp,
@@ -150,7 +177,8 @@ public sealed record DeviceHeartbeatResponse(
     List<PeerConfigDto> Peers,
     string? LatestAgentVersion,
     DateTimeOffset ServerTimeUtc,
-    List<PendingTunnelInstruction>? PendingTunnels = null
+    List<PendingTunnelInstruction>? PendingTunnels = null,
+    AgentUpdateInstruction? PendingUpdate = null
 );
 
 public sealed record DeviceDto(

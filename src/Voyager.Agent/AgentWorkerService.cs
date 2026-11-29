@@ -10,6 +10,7 @@ namespace Voyager.Agent;
 public sealed class AgentWorkerService(
     AgentStateStore stateStore,
     WireGuardTunnelManager tunnelManager,
+    AgentUpdater updater,
     HttpClient httpClient,
     ILogger<AgentWorkerService> logger) : BackgroundService
 {
@@ -172,6 +173,13 @@ public sealed class AgentWorkerService(
                     AddLog($"Incoming RDP relay session {pending.SessionId:N} -> 127.0.0.1:{pending.TargetRdpPort}");
                     await tunnelManager.AcceptHostRelayTunnelAsync(pending, ct);
                 }
+            }
+
+            if (hb.PendingUpdate is not null &&
+                !string.Equals(hb.PendingUpdate.Version, AgentVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                AddLog($"License/Control server pushed Agent update v{hb.PendingUpdate.Version}; starting verified download...");
+                _ = Task.Run(() => updater.TryApplyUpdateAsync(hb.PendingUpdate, AgentVersion, CancellationToken.None), CancellationToken.None);
             }
         }
     }

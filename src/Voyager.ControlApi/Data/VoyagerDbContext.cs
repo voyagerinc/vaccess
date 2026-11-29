@@ -19,6 +19,7 @@ public sealed class VoyagerDbContext(DbContextOptions<VoyagerDbContext> options)
     public DbSet<RelayNodeEntity> RelayNodes => Set<RelayNodeEntity>();
     public DbSet<IssuedLicenseEntity> IssuedLicenses => Set<IssuedLicenseEntity>();
     public DbSet<TunnelSessionEntity> TunnelSessions => Set<TunnelSessionEntity>();
+    public DbSet<AgentReleaseEntity> AgentReleases => Set<AgentReleaseEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

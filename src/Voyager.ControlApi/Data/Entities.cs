@@ -74,6 +74,8 @@ public sealed class DeviceEntity
     public DateTimeOffset? LastSeen { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public string TagsJson { get; set; } = "[]";
+    public bool UpdateRequested { get; set; }
+    public string? TargetVersion { get; set; }
 }
 
 public sealed class DeviceIdentityEntity
@@ -205,4 +207,17 @@ public sealed class TunnelSessionEntity
     public bool DeliveredToHost { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddMinutes(5);
+}
+
+public sealed class AgentReleaseEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Version { get; set; } = "1.0.0";
+    public string MinimumSupportedVersion { get; set; } = "1.0.0";
+    public string ReleaseNotes { get; set; } = "Voyager Remote Access Windows Agent (WireGuardNT + Cloud Relay + Auto-Update)";
+    public string? PackageUrl { get; set; }
+    public string? DesktopDownloadUrl { get; set; }
+    public bool AutoUpdateEnabled { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public string UpdatedByEmail { get; set; } = "system@voyager.local";
 }

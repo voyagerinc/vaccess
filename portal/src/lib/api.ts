@@ -203,6 +203,18 @@ export interface SystemHealthDto {
   checkedAtUtc: string;
 }
 
+export interface AgentReleaseDto {
+  version: string;
+  minimumSupportedVersion: string;
+  releaseNotes: string;
+  packageUrl: string;
+  desktopDownloadUrl: string;
+  sha256?: string;
+  autoUpdateEnabled: boolean;
+  updatedAtUtc: string;
+  updatedByEmail: string;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},

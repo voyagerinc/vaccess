@@ -77,6 +77,7 @@ builder.Services.AddScoped<LicenseService>();
 builder.Services.AddScoped<AccessEvaluationService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<SystemHealthService>();
+builder.Services.AddScoped<AgentReleaseService>();
 builder.Services.AddScoped<DemoSeedService>();
 builder.Services.AddHostedService<DeviceHealthMonitorService>();
 
@@ -91,6 +92,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<VoyagerDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await SchemaUpgrader.EnsureUpgradesAsync(db);
     var seeder = scope.ServiceProvider.GetRequiredService<DemoSeedService>();
     await seeder.SeedIfEmptyAsync();
 }

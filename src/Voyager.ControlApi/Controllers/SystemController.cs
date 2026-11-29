@@ -15,6 +15,7 @@ namespace Voyager.ControlApi.Controllers;
 public sealed class SystemController(
     VoyagerDbContext db,
     SystemHealthService healthService,
+    AgentReleaseService releaseService,
     AuditService auditService,
     IHttpClientFactory httpClientFactory,
     IOptions<VoyagerOptions> options) : ControllerBase
@@ -66,15 +67,47 @@ public sealed class SystemController(
 
     [HttpGet("agent-manifest")]
     [AllowAnonymous]
-    public IActionResult GetAgentManifest()
+    public async Task<ActionResult<AgentReleaseDto>> GetAgentManifest(CancellationToken ct)
     {
-        return Ok(new
-        {
-            latestVersion = _options.LatestAgentVersion,
-            minimumSupportedVersion = "1.0.0",
-            releaseNotes = "Voyager Remote Access Windows Agent v1.0.0 (WireGuardNT + Relay fallback + Auto-Update)",
-            rollbackSupported = true
-        });
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        var baseUrl = $"{Request.Scheme}://{Request.Host}".TrimEnd('/');
+        return Ok(await releaseService.ToDtoAsync(release, baseUrl, ct));
+    }
+
+    [HttpPost("agent-release")]
+    [Authorize]
+    public async Task<ActionResult<AgentReleaseDto>> PublishAgentRelease([FromBody] PublishAgentReleaseRequest request, CancellationToken ct)
+    {
+        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Version))
+            return BadRequest(new { error = "Release version is required (e.g. 1.0.1)." });
+
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        release.Version = request.Version.Trim();
+        release.ReleaseNotes = string.IsNullOrWhiteSpace(request.ReleaseNotes)
+            ? release.ReleaseNotes
+            : request.ReleaseNotes.Trim();
+        release.AutoUpdateEnabled = request.AutoUpdateEnabled;
+        if (!string.IsNullOrWhiteSpace(request.PackageUrl)) release.PackageUrl = request.PackageUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(request.DesktopDownloadUrl)) release.DesktopDownloadUrl = request.DesktopDownloadUrl.Trim();
+        release.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        release.UpdatedByEmail = User.GetEmail();
+
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            User.GetOrgId(),
+            User.GetEmail(),
+            "AgentReleasePublished",
+            "AgentRelease",
+            release.Version,
+            "Success",
+            HttpContext.GetClientIp(),
+            $"Published client/agent version {release.Version} (AutoUpdate={release.AutoUpdateEnabled}).",
+            ct);
+
+        var baseUrl = $"{Request.Scheme}://{Request.Host}".TrimEnd('/');
+        return Ok(await releaseService.ToDtoAsync(release, baseUrl, ct));
     }
 
     [HttpGet("deploy-status")]

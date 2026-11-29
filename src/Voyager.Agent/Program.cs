@@ -9,6 +9,7 @@ if (args.Contains("--enroll", StringComparer.OrdinalIgnoreCase))
     builderCli.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
     builderCli.Services.AddSingleton<AgentStateStore>();
     builderCli.Services.AddSingleton<WireGuardTunnelManager>();
+    builderCli.Services.AddSingleton<AgentUpdater>();
     builderCli.Services.AddSingleton<AgentWorkerService>();
     using var cliHost = builderCli.Build();
 
@@ -33,6 +34,7 @@ builder.Services.AddWindowsService(options =>
 builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
 builder.Services.AddSingleton<AgentStateStore>();
 builder.Services.AddSingleton<WireGuardTunnelManager>();
+builder.Services.AddSingleton<AgentUpdater>();
 builder.Services.AddSingleton<AgentWorkerService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentWorkerService>());
 builder.Services.AddHostedService<AgentIpcServer>();

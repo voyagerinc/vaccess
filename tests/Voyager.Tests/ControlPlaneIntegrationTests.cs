@@ -305,4 +305,41 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         var recv = await hostWs.ReceiveAsync(buf, CancellationToken.None);
         Assert.Equal("RDP-X224-INIT", Encoding.UTF8.GetString(buf, 0, recv.Count));
     }
+
+    [Fact]
+    public async Task LicenseServer_AgentReleaseAndDeviceUpdatePush_DeliversPendingUpdateOnHeartbeat()
+    {
+        var client = factory.CreateClient();
+        var reg = await (await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"rel_{Guid.NewGuid():N}@corp.test", "RelPass!2026", "Release Admin", "Rel Corp"))).Content.ReadFromJsonAsync<AuthResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reg!.AccessToken);
+
+        var tok = await (await client.PostAsJsonAsync("/api/devices/enrollment-tokens",
+            new CreateEnrollmentTokenRequest("Auto", AutoApprove: true, 5, 24))).Content.ReadFromJsonAsync<EnrollmentTokenDto>();
+
+        var keys = WireGuardKeyPair.Generate();
+        var enrolled = await (await client.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "REL-HOST-01", "Release Host", "Windows Server 2022", "1.0.0", "HW-REL-01", keys.PublicKeyBase64, tok!.Token)))
+            .Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+
+        // Publish v1.0.1 release from License/Control Server
+        var pubResp = await client.PostAsJsonAsync("/api/system/agent-release",
+            new PublishAgentReleaseRequest("1.0.1", "Relay performance & security patch", AutoUpdateEnabled: false));
+        pubResp.EnsureSuccessStatusCode();
+        var manifest = await pubResp.Content.ReadFromJsonAsync<AgentReleaseDto>();
+        Assert.Equal("1.0.1", manifest!.Version);
+
+        // Request update for this device
+        var reqResp = await client.PostAsync($"/api/devices/{enrolled!.DeviceId}/request-update", null);
+        reqResp.EnsureSuccessStatusCode();
+
+        // Next heartbeat delivers PendingUpdate
+        var hb = await (await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            enrolled.DeviceId, enrolled.DeviceSecret, "1.0.0", "Windows Server 2022",
+            null, null, null, ConnectionType.None, null)))
+            .Content.ReadFromJsonAsync<DeviceHeartbeatResponse>();
+        Assert.NotNull(hb?.PendingUpdate);
+        Assert.Equal("1.0.1", hb!.PendingUpdate!.Version);
+        Assert.Contains("/api/downloads/server-setup.zip", hb.PendingUpdate.PackageUrl);
+    }
 }

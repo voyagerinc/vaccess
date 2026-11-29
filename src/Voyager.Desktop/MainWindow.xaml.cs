@@ -41,8 +41,10 @@ public partial class MainWindow : Window
 
     private List<DeviceDto> _cachedDevices = [];
     private AgentStatusSnapshot? _agentStatus;
+    private string? _availableDesktopUpdateUrl;
     private bool _allowClose;
     private bool _suppressOrgSelection;
+    private const string CurrentClientVersion = "1.0.0";
 
     public MainWindow()
     {
@@ -199,12 +201,41 @@ public partial class MainWindow : Window
 
             ApplyDeviceFilter();
             await RefreshDiagnosticsAsync();
+            await CheckForClientUpdateAsync();
             RebuildTrayMenu();
         }
         catch (Exception ex)
         {
             ShowBanner($"Unable to refresh devices from Control Plane: {ex.Message}", true);
         }
+    }
+
+    private async Task CheckForClientUpdateAsync()
+    {
+        var manifest = await _api.GetAgentManifestAsync();
+        if (manifest is null) return;
+
+        if (!string.Equals(manifest.Version, CurrentClientVersion, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(manifest.DesktopDownloadUrl))
+        {
+            _availableDesktopUpdateUrl = manifest.DesktopDownloadUrl;
+            UpdateClientButton.Content = $"Update v{manifest.Version}";
+            UpdateClientButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateClientButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateClientButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_availableDesktopUpdateUrl)) return;
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = _availableDesktopUpdateUrl,
+            UseShellExecute = true
+        });
     }
 
     private void DeviceFilter_Changed(object sender, EventArgs e) => ApplyDeviceFilter();

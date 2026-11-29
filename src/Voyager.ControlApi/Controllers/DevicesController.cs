@@ -17,6 +17,7 @@ public sealed class DevicesController(
     VoyagerDbContext db,
     OverlayIpAllocator ipAllocator,
     LicenseService licenseService,
+    AgentReleaseService releaseService,
     AuditService auditService,
     IOptions<VoyagerOptions> options) : ControllerBase
 {
@@ -304,8 +305,25 @@ public sealed class DevicesController(
             }
         }
 
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        AgentUpdateInstruction? pendingUpdate = null;
+
+        if (device.Status != DeviceStatus.Revoked &&
+            !string.Equals(device.AgentVersion, release.Version, StringComparison.OrdinalIgnoreCase) &&
+            (device.UpdateRequested || release.AutoUpdateEnabled))
+        {
+            var baseUrl = $"{Request.Scheme}://{Request.Host}".TrimEnd('/');
+            var dto = await releaseService.ToDtoAsync(release, baseUrl, ct);
+            pendingUpdate = new AgentUpdateInstruction(dto.Version, dto.PackageUrl, dto.Sha256, dto.ReleaseNotes);
+            if (device.UpdateRequested)
+            {
+                device.UpdateRequested = false;
+                await db.SaveChangesAsync(ct);
+            }
+        }
+
         return Ok(new DeviceHeartbeatResponse(
-            device.Status, device.PrivateOverlayIp, false, peers, _options.LatestAgentVersion, DateTimeOffset.UtcNow, pendingTunnels));
+            device.Status, device.PrivateOverlayIp, false, peers, release.Version, DateTimeOffset.UtcNow, pendingTunnels, pendingUpdate));
     }
 
     [Authorize]
@@ -466,6 +484,58 @@ public sealed class DevicesController(
             "Success", HttpContext.GetClientIp(), $"Removed device '{device.Hostname}'.", ct);
 
         return NoContent();
+    }
+
+    [Authorize]
+    [HttpPost("{deviceId:guid}/request-update")]
+    public async Task<IActionResult> RequestDeviceUpdate(Guid deviceId, CancellationToken ct)
+    {
+        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        var orgId = User.GetOrgId();
+
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId && d.OrganizationId == orgId, ct);
+        if (device is null) return NotFound();
+        if (device.Status == DeviceStatus.Revoked)
+            return BadRequest(new { error = "Cannot update a revoked device." });
+
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        device.UpdateRequested = true;
+        device.TargetVersion = release.Version;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            orgId, User.GetEmail(), "AgentUpdateQueued", "Device", device.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Queued update to v{release.Version} for '{device.Hostname}'.", ct);
+
+        return Ok(new { queued = true, targetVersion = release.Version });
+    }
+
+    [Authorize]
+    [HttpPost("request-update-all")]
+    public async Task<IActionResult> RequestUpdateAllOutdated(CancellationToken ct)
+    {
+        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        var orgId = User.GetOrgId();
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+
+        var outdated = await db.Devices
+            .Where(d => d.OrganizationId == orgId
+                        && d.Status != DeviceStatus.Revoked
+                        && d.AgentVersion != release.Version)
+            .ToListAsync(ct);
+
+        foreach (var d in outdated)
+        {
+            d.UpdateRequested = true;
+            d.TargetVersion = release.Version;
+        }
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            orgId, User.GetEmail(), "FleetUpdateQueued", "Organization", orgId.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Queued update to v{release.Version} for {outdated.Count} device(s).", ct);
+
+        return Ok(new { queuedCount = outdated.Count, targetVersion = release.Version });
     }
 
     internal static DeviceDto ToDto(DeviceEntity d, string orgName, string publicKey)
