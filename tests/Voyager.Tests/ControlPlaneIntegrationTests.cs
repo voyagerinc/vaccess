@@ -286,7 +286,8 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         Assert.Equal(connResp.ConnectionSessionId, hb.PendingTunnels![0].SessionId);
 
         // Verify WebSocket Relay pairs Laptop + Host (even when Laptop sends initial bytes before Host joins)
-        using var relayFactory = new WebApplicationFactory<RelayProgram>();
+        using var relayFactory = new WebApplicationFactory<RelayProgram>()
+            .WithWebHostBuilder(b => b.UseSetting("Relay:UdpListenPort", "0"));
         var wsClient = relayFactory.Server.CreateWebSocketClient();
 
         using var laptopWs = await wsClient.ConnectAsync(

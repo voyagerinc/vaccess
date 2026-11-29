@@ -37,7 +37,7 @@ services:
       Cors__AllowedOrigins__0: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
       Cors__AllowedOrigins__1: http://localhost:3000
     ports:
-      - "5100:8080"
+      - "127.0.0.1:${API_HOST_PORT:-5100}:8080"
 
   relay:
     build:
@@ -53,8 +53,8 @@ services:
       Relay__PublicWebSocketEndpoint: ${VOYAGER_PUBLIC_RELAY_WS:-wss://vaccess.voyager.co.in/relay}
       Relay__RelaySharedSecret: ${VOYAGER_RELAY_SECRET:-Voyager-Relay-HMAC-Secret-Replace-In-Prod-2026!}
     ports:
-      - "51821:51821/udp"
-      - "51822:51822/tcp"
+      - "${RELAY_UDP_PORT:-51821}:51821/udp"
+      - "127.0.0.1:${RELAY_WS_PORT:-51822}:51822/tcp"
 
   portal:
     build:
@@ -66,10 +66,12 @@ services:
     depends_on:
       - control-api
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${PORTAL_HOST_PORT:-3100}:3000"
 
   caddy:
     image: caddy:2-alpine
+    profiles:
+      - caddy
     restart: unless-stopped
     depends_on:
       - control-api
