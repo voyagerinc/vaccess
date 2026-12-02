@@ -120,11 +120,15 @@ export default function VoyagerAdminPortal() {
   const [genCustomerName, setGenCustomerName] = useState("");
   const [genCustomerEmail, setGenCustomerEmail] = useState("");
   const [genPlan, setGenPlan] = useState(2);
+  // 0 = VPN only, 1 = RDP only, 2 = VPN + RDP (two separate keys for the same customer)
   const [genProduct, setGenProduct] = useState(0);
+  const [genRdpServers, setGenRdpServers] = useState(1);
+  const [genRdpDays, setGenRdpDays] = useState(365);
   const [rdpLicense, setRdpLicense] = useState<RemoteAppLicenseDto | null>(null);
   const [genDeviceLimit, setGenDeviceLimit] = useState(50);
   const [genDays, setGenDays] = useState(365);
   const [lastGeneratedKey, setLastGeneratedKey] = useState<string | null>(null);
+  const [lastGeneratedRdpKey, setLastGeneratedRdpKey] = useState<string | null>(null);
   const [genCreateAccount, setGenCreateAccount] = useState(true);
   const [genAdminPassword, setGenAdminPassword] = useState("");
   const [lastGeneratedAccount, setLastGeneratedAccount] = useState<{
@@ -554,13 +558,17 @@ export default function VoyagerAdminPortal() {
             offlineGraceHours: 72,
             allowSelfHosted: genPlan === 4,
             createCompanyAccount: genCreateAccount,
-            product: genProduct,
+            product: genProduct === 1 ? 1 : 0,
+            alsoIssueRdp: genProduct === 2,
+            rdpServerLimit: genRdpServers,
+            rdpDurationDays: genRdpDays,
             adminPassword: genCreateAccount && genAdminPassword ? genAdminPassword : null,
           }),
         },
         token
       );
       setLastGeneratedKey(generated.licenseKey);
+      setLastGeneratedRdpKey(generated.companionLicense?.licenseKey ?? null);
       setLastGeneratedAccount(
         genCreateAccount
           ? {
@@ -1721,6 +1729,7 @@ export default function VoyagerAdminPortal() {
                 {[
                   [0, "VPN License (Remote Access)"],
                   [1, "RDP License (RemoteApp Server Manager)"],
+                  [2, "VPN + RDP (both)"],
                 ].map(([value, label]) => (
                   <button
                     key={value}
@@ -1780,10 +1789,39 @@ export default function VoyagerAdminPortal() {
                   max={3650}
                   value={genDays}
                   onChange={(e) => setGenDays(Number(e.target.value))}
-                  placeholder="Valid Days"
+                  placeholder={genProduct === 2 ? "VPN Valid Days" : "Valid Days"}
+                  title={genProduct === 2 ? "VPN valid days" : "Valid days"}
                   className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
                 />
               </div>
+              {genProduct === 2 && (
+                <div className="flex flex-wrap items-center gap-3 text-xs rounded-lg border border-violet-500/30 bg-violet-500/5 p-3">
+                  <span className="font-semibold text-violet-300">RDP License</span>
+                  <label className="inline-flex items-center gap-2 text-slate-300">
+                    Max servers
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={genRdpServers}
+                      onChange={(e) => setGenRdpServers(Number(e.target.value))}
+                      className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm w-24"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-slate-300">
+                    Valid days
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={genRdpDays}
+                      onChange={(e) => setGenRdpDays(Number(e.target.value))}
+                      className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm w-24"
+                    />
+                  </label>
+                  <span className="text-slate-500">Two separate keys are issued for the same customer (VPN + RDP).</span>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <label className="inline-flex items-center gap-2 text-slate-300">
                   <input
@@ -1806,6 +1844,7 @@ export default function VoyagerAdminPortal() {
                 <span className="text-slate-500">
                   Customer email becomes the login ID. Validity days = license period;{" "}
                   {genProduct === 1 ? "number = max RDP servers." : "number = max VPN devices."}
+                  {genProduct === 2 ? " Both licenses are activated on the same company account." : ""}
                 </span>
               </div>
               <button
@@ -1818,12 +1857,30 @@ export default function VoyagerAdminPortal() {
               {lastGeneratedKey && (
                 <div className="rounded-lg border border-emerald-500/40 bg-slate-950 p-3 text-xs flex items-center justify-between">
                   <div>
-                    <span className="text-slate-400">Generated Key: </span>
+                    <span className="text-slate-400">
+                      {lastGeneratedKey.startsWith("VOY-RDP-") ? "RDP Key: " : "VPN Key: "}
+                    </span>
                     <code className="text-emerald-300 font-bold">{lastGeneratedKey}</code>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigator.clipboard.writeText(lastGeneratedKey)}
+                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                  >
+                    <Copy className="w-3 h-3" /> Copy
+                  </button>
+                </div>
+              )}
+
+              {lastGeneratedRdpKey && (
+                <div className="rounded-lg border border-violet-500/40 bg-slate-950 p-3 text-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-slate-400">RDP Key: </span>
+                    <code className="text-violet-300 font-bold">{lastGeneratedRdpKey}</code>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard.writeText(lastGeneratedRdpKey)}
                     className="inline-flex items-center gap-1 text-sky-400 hover:underline"
                   >
                     <Copy className="w-3 h-3" /> Copy

@@ -76,15 +76,30 @@ public sealed class LicensesController(
             }
         }
 
-        var issued = await licenseService.GenerateCustomerLicenseAsync(request, User.GetEmail(), ct);
+        // VPN only, RDP only, or VPN + RDP for the same customer (each key has its own quota and period).
+        var requests = new List<GenerateLicenseRequest> { request };
+        if (request.AlsoIssueRdp && request.Product == LicenseProduct.RemoteAccessVpn)
+        {
+            requests.Add(request with
+            {
+                Product = LicenseProduct.RemoteAppRdp,
+                DeviceLimit = request.RdpServerLimit,
+                DurationDays = request.RdpDurationDays,
+                AllowSelfHosted = false
+            });
+        }
 
-        await auditService.LogAuditAsync(
-            User.GetOrgId(), User.GetEmail(), "LicenseGenerated", "IssuedLicense", issued.Id.ToString(),
-            "Success", HttpContext.GetClientIp(), (issued.Product == LicenseProduct.RemoteAppRdp
-                ? $"Generated RDP key for {issued.CustomerName} ({issued.DeviceLimit} servers, {issued.DurationDays} days)."
-                : $"Generated VPN {issued.Plan} key for {issued.CustomerName} ({issued.DeviceLimit} devices, {issued.DurationDays} days)."), ct);
+        var issuedKeys = new List<IssuedLicenseDto>();
+        foreach (var r in requests)
+        {
+            var issued = await licenseService.GenerateCustomerLicenseAsync(r, User.GetEmail(), ct);
+            issuedKeys.Add(issued);
+            await auditService.LogAuditAsync(
+                User.GetOrgId(), User.GetEmail(), "LicenseGenerated", "IssuedLicense", issued.Id.ToString(),
+                "Success", HttpContext.GetClientIp(), Describe(issued, "Generated"), ct);
+        }
 
-        if (!request.CreateCompanyAccount) return Ok(issued);
+        if (!request.CreateCompanyAccount) return Ok(Combine(issuedKeys, null, null));
 
         string? initialPassword = null;
         string note;
@@ -138,17 +153,38 @@ public sealed class LicensesController(
                 "Success", HttpContext.GetClientIp(), $"Vendor created company '{org.Name}' with admin {user.Email}.", ct);
         }
 
-        var (ok, error, _) = await licenseService.ActivateKeyAsync(companyOrgId, issued.LicenseKey, ct);
-        if (!ok)
-            return Ok(issued with { InitialAdminPassword = initialPassword, AccountNote = $"{note}. License NOT activated: {error}" });
+        var failures = new List<string>();
+        foreach (var issued in issuedKeys)
+        {
+            var (ok, error, _) = await licenseService.ActivateKeyAsync(companyOrgId, issued.LicenseKey, ct);
+            if (!ok)
+            {
+                failures.Add($"{(issued.Product == LicenseProduct.RemoteAppRdp ? "RDP" : "VPN")} license NOT activated: {error}");
+                continue;
+            }
+            await auditService.LogAuditAsync(
+                companyOrgId, User.GetEmail(), "LicenseActivated", "License", issued.Id.ToString(),
+                "Success", HttpContext.GetClientIp(), Describe(issued, "Vendor activated"), ct);
+        }
 
-        await auditService.LogAuditAsync(
-            companyOrgId, User.GetEmail(), "LicenseActivated", "License", issued.Id.ToString(),
-            "Success", HttpContext.GetClientIp(), $"Vendor activated {(issued.Product == LicenseProduct.RemoteAppRdp ? "RDP" : "VPN " + issued.Plan)} license for the company.", ct);
-
-        var refreshed = (await licenseService.ListIssuedLicensesAsync(ct)).First(l => l.Id == issued.Id);
-        return Ok(refreshed with { InitialAdminPassword = initialPassword, AccountNote = note });
+        var all = await licenseService.ListIssuedLicensesAsync(ct);
+        var refreshed = issuedKeys.Select(k => all.First(l => l.Id == k.Id)).ToList();
+        if (failures.Count > 0) note = $"{note}. {string.Join(" ", failures)}";
+        return Ok(Combine(refreshed, initialPassword, note));
     }
+
+    private static IssuedLicenseDto Combine(List<IssuedLicenseDto> keys, string? password, string? note)
+        => keys[0] with
+        {
+            InitialAdminPassword = password,
+            AccountNote = note,
+            CompanionLicense = keys.Count > 1 ? keys[1] : null
+        };
+
+    private static string Describe(IssuedLicenseDto l, string verb)
+        => l.Product == LicenseProduct.RemoteAppRdp
+            ? $"{verb} RDP license for {l.CustomerName} ({l.DeviceLimit} servers, {l.DurationDays} days)."
+            : $"{verb} VPN {l.Plan} license for {l.CustomerName} ({l.DeviceLimit} devices, {l.DurationDays} days).";
 
     [HttpGet("issued")]
     public async Task<ActionResult<List<IssuedLicenseDto>>> ListIssuedLicenses(CancellationToken ct)

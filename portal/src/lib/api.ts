@@ -164,6 +164,7 @@ export interface IssuedLicenseDto {
   initialAdminPassword?: string | null;
   accountNote?: string | null;
   product: number;
+  companionLicense?: IssuedLicenseDto | null;
 }
 
 /** RDP (RemoteApp Server Manager) license - separate from the VPN license. */

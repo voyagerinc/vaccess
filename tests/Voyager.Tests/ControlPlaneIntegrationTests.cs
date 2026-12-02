@@ -403,6 +403,51 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         Assert.NotEqual(LicenseStatus.Suspended, (await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current"))!.Status);
     }
 
+    [Fact]
+    public async Task LicenseGenerator_VpnAndRdpBundle_IssuesTwoSeparateKeysForOneCompany()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+
+        var email = $"both_{Guid.NewGuid():N}@company.test";
+        var resp = await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "Both Co", email, LicensePlan.Business, 40, 365, 72, false, null,
+            CreateCompanyAccount: true, AlsoIssueRdp: true, RdpServerLimit: 3, RdpDurationDays: 90));
+        resp.EnsureSuccessStatusCode();
+        var vpn = await resp.Content.ReadFromJsonAsync<IssuedLicenseDto>();
+
+        Assert.StartsWith("VOY-BIZ-", vpn!.LicenseKey);
+        Assert.Equal(LicenseProduct.RemoteAccessVpn, vpn.Product);
+        Assert.Equal("Redeemed", vpn.Status);
+        var rdp = vpn.CompanionLicense;
+        Assert.NotNull(rdp);
+        Assert.StartsWith("VOY-RDP-", rdp!.LicenseKey);
+        Assert.Equal(3, rdp.DeviceLimit);
+        Assert.Equal(90, rdp.DurationDays);
+        Assert.Equal("Both Co", rdp.CustomerName);
+        Assert.Equal("Redeemed", rdp.Status);
+
+        var company = factory.CreateClient();
+        var login = await (await company.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(email, vpn.InitialAdminPassword!, null))).Content.ReadFromJsonAsync<AuthResponse>();
+        company.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
+
+        var vpnLic = await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current");
+        Assert.Equal(LicensePlan.Business, vpnLic!.Plan);
+        Assert.Equal(40, vpnLic.DeviceLimit);
+        Assert.InRange((vpnLic.ExpiresAt - DateTimeOffset.UtcNow).TotalDays, 364.9, 365.1);
+
+        var rdpLic = await company.GetFromJsonAsync<RemoteAppLicenseDto>("/api/remoteapp/license");
+        Assert.True(rdpLic!.HasLicense);
+        Assert.Equal(3, rdpLic.ServerLimit);
+        Assert.InRange((rdpLic.ExpiresAt!.Value - DateTimeOffset.UtcNow).TotalDays, 89.9, 90.1);
+
+        // Revoking only the RDP key leaves VPN active
+        (await vendor.PostAsync($"/api/licenses/issued/{rdp.Id}/revoke", null)).EnsureSuccessStatusCode();
+        Assert.Equal("Suspended", (await company.GetFromJsonAsync<RemoteAppLicenseDto>("/api/remoteapp/license"))!.Status);
+        Assert.Equal(LicenseStatus.Active, (await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current"))!.Status);
+    }
+
     private static bool VerifyLicenseSignature(LicensePublicKeyDto key, SignedLicenseDocument doc)
     {
         using var rsa = RSA.Create();

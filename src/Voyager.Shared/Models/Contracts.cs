@@ -290,7 +290,11 @@ public sealed record GenerateLicenseRequest(
     Guid? TargetOrganizationId = null,
     bool CreateCompanyAccount = false,
     string? AdminPassword = null,
-    LicenseProduct Product = LicenseProduct.RemoteAccessVpn
+    LicenseProduct Product = LicenseProduct.RemoteAccessVpn,
+    // VPN + RDP bundle: with Product = RemoteAccessVpn, also issue an RDP key for the same customer.
+    bool AlsoIssueRdp = false,
+    int RdpServerLimit = 1,
+    int RdpDurationDays = 365
 );
 
 public sealed record IssuedLicenseDto(
@@ -311,7 +315,8 @@ public sealed record IssuedLicenseDto(
     DateTimeOffset? RedeemedAt,
     string? InitialAdminPassword = null,
     string? AccountNote = null,
-    LicenseProduct Product = LicenseProduct.RemoteAccessVpn
+    LicenseProduct Product = LicenseProduct.RemoteAccessVpn,
+    IssuedLicenseDto? CompanionLicense = null
 );
 
 /// <summary>The organization's RDP (RemoteApp Server Manager) license - separate from the VPN license.</summary>
