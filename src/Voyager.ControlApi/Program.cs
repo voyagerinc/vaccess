@@ -51,7 +51,7 @@ builder.Services.AddRateLimiter(opts =>
     opts.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     opts.AddFixedWindowLimiter("auth", limiter =>
     {
-        limiter.PermitLimit = 30;
+        limiter.PermitLimit = builder.Configuration.GetValue("Voyager:AuthRateLimitPerMinute", 30);
         limiter.Window = TimeSpan.FromMinutes(1);
         limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         limiter.QueueLimit = 0;

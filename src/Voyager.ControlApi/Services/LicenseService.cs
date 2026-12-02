@@ -6,6 +6,40 @@ namespace Voyager.ControlApi.Services;
 
 public sealed class LicenseService(VoyagerDbContext db)
 {
+    /// <summary>Masked key of a company that has no VPN license (vendor-provisioned RDP-only customer).</summary>
+    public const string NoVpnLicenseMaskedKey = "NO-VPN-LICENSE";
+
+    private const string NoVpnLicenseReason =
+        "This company has no VPN license (it is licensed for RDP only). Ask Voyager for a VPN license key (VOY-BIZ-...).";
+
+    public static bool HasVpnLicense(LicenseEntity license) => license.MaskedKey != NoVpnLicenseMaskedKey;
+
+    /// <summary>
+    /// Marks a company as RDP-only: no 14-day VPN trial is created, VPN devices cannot enroll or connect
+    /// until a VPN key is activated.
+    /// </summary>
+    public async Task MarkNoVpnLicenseAsync(Guid organizationId, CancellationToken ct = default)
+    {
+        if (await db.Licenses.AnyAsync(l => l.OrganizationId == organizationId, ct)) return;
+        var now = DateTimeOffset.UtcNow;
+        db.Licenses.Add(new LicenseEntity
+        {
+            OrganizationId = organizationId,
+            Plan = LicensePlan.FreeTrial,
+            Status = LicenseStatus.Expired,
+            DeviceLimit = 0,
+            StartsAt = now,
+            ExpiresAt = now,
+            OfflineGraceHours = 0,
+            LicenseKeyHash = SecurityHelpers.Sha256Hex($"NOVPN-{organizationId:N}"),
+            MaskedKey = NoVpnLicenseMaskedKey,
+            AllowAuditExport = true,
+            AllowRelayFallback = false,
+            AllowSelfHosted = false
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<LicenseEntity> EnsureOrganizationLicenseAsync(Guid organizationId, CancellationToken ct = default)
     {
         var license = await db.Licenses.FirstOrDefaultAsync(l => l.OrganizationId == organizationId, ct);
@@ -54,10 +88,11 @@ public sealed class LicenseService(VoyagerDbContext db)
     public async Task<(bool Allowed, string? Reason)> CanEnrollOrApproveDeviceAsync(Guid organizationId, CancellationToken ct = default)
     {
         var license = await EnsureOrganizationLicenseAsync(organizationId, ct);
+        if (!HasVpnLicense(license)) return (false, NoVpnLicenseReason);
         var status = RefreshDynamicStatus(license);
 
         if (status is LicenseStatus.Expired or LicenseStatus.Suspended)
-            return (false, $"Organization license is {status}. Please activate or renew a license.");
+            return (false, $"VPN license is {status}. Please activate or renew a VPN license.");
 
         var activeDevices = await db.Devices.CountAsync(
             d => d.OrganizationId == organizationId && d.Status != DeviceStatus.Revoked,
@@ -72,10 +107,11 @@ public sealed class LicenseService(VoyagerDbContext db)
     public async Task<(bool Allowed, string? Reason)> CanEstablishConnectionAsync(Guid organizationId, CancellationToken ct = default)
     {
         var license = await EnsureOrganizationLicenseAsync(organizationId, ct);
+        if (!HasVpnLicense(license)) return (false, $"Connections blocked: {NoVpnLicenseReason}");
         var status = RefreshDynamicStatus(license);
 
         if (status is LicenseStatus.Expired or LicenseStatus.Suspended)
-            return (false, $"Connections blocked: organization license is {status}.");
+            return (false, $"Connections blocked: VPN license is {status}.");
 
         return (true, null);
     }

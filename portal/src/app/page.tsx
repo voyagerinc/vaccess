@@ -41,6 +41,7 @@ import {
   RemoteAppLicenseDto,
   SoftwarePackageDto,
   LICENSE_PRODUCT_LABELS,
+  hasVpnLicense,
   downloadAuthenticated,
   uploadAuthenticated,
   DEVICE_STATUS_LABELS,
@@ -83,6 +84,7 @@ export default function VoyagerAdminPortal() {
   const [members, setMembers] = useState<MemberDto[]>([]);
   const [policies, setPolicies] = useState<AccessPolicyDto[]>([]);
   const [license, setLicense] = useState<LicenseDto | null>(null);
+  const vpnLicensed = hasVpnLicense(license);
   const [issuedLicenses, setIssuedLicenses] = useState<IssuedLicenseDto[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEventDto[]>([]);
   const [connectionEvents, setConnectionEvents] = useState<ConnectionEventDto[]>([]);
@@ -1057,6 +1059,12 @@ export default function VoyagerAdminPortal() {
         {/* DEVICES TAB */}
         {tab === "devices" && (
           <div className="space-y-6">
+            {license && !vpnLicensed && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-300">
+                Devices belong to the <strong>VPN</strong> product, and your company has no VPN license (RDP only).
+                Servers and laptops cannot be enrolled until a VPN license key is activated under Licensing.
+              </div>
+            )}
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-5">
               <div>
                 <h3 className="font-semibold text-sm">
@@ -1489,9 +1497,115 @@ export default function VoyagerAdminPortal() {
         {/* LICENSING TAB */}
         {tab === "licensing" && license && (
           <div className="space-y-6 max-w-4xl">
+            {/* PRODUCTS: two separately licensed products, each with its own software */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="rounded-xl border border-sky-500/30 bg-slate-900 p-5 space-y-3 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-400">Product 1</div>
+                    <h3 className="font-semibold text-base">Voyager VPN – Remote Access</h3>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      vpnLicensed && license.status !== 4 && license.status !== 3
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-red-500/15 text-red-300"
+                    }`}
+                  >
+                    {vpnLicensed ? LICENSE_STATUS_LABELS[license.status] : "Not licensed"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  No port forwarding, no static IP. Install the server software on your office server; your users
+                  connect from anywhere with the client app (peer-to-peer WireGuard, relay fallback).
+                </p>
+                {vpnLicensed ? (
+                  <>
+                    <div className="text-xs text-slate-300">
+                      {license.activeDevices} / {license.deviceLimit} devices · valid until{" "}
+                      {new Date(license.expiresAt).toLocaleDateString()}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={`${getApiBase()}/api/downloads/server-setup.zip`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-2 text-xs font-semibold text-white"
+                      >
+                        <Download className="w-3.5 h-3.5" /> VPN Server Software (.zip)
+                      </a>
+                      <a
+                        href={`${getApiBase()}/api/downloads/Voyager.Desktop.exe`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-semibold text-white"
+                      >
+                        <Download className="w-3.5 h-3.5" /> VPN Client App (.exe)
+                      </a>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Create an enrollment token under <strong>Devices</strong> to get a pre-configured server installer.
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300">
+                    Your company is not licensed for the VPN. Contact Voyager for a VPN license key (VOY-BIZ-…).
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-violet-500/30 bg-slate-900 p-5 space-y-3 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-400">Product 2</div>
+                    <h3 className="font-semibold text-base">Voyager RDP – RemoteApp Server</h3>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      rdpLicense?.status === "Active" || rdpLicense?.status === "GracePeriod"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-red-500/15 text-red-300"
+                    }`}
+                  >
+                    {rdpLicense?.hasLicense ? rdpLicense.status : "Not licensed"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Publish Windows programs from your Remote Desktop server as RemoteApps. Users get a client installer
+                  and open the programs like local apps.
+                </p>
+                {rdpLicense?.hasLicense ? (
+                  <>
+                    <div className="text-xs text-slate-300">
+                      {rdpLicense.activeServers} / {rdpLicense.serverLimit} servers · valid until{" "}
+                      {rdpLicense.expiresAt ? new Date(rdpLicense.expiresAt).toLocaleDateString() : "-"}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDownloadServerManager}
+                      disabled={!serverManagerInfo?.downloadAllowed || downloadingServerManager}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:bg-slate-700 disabled:text-slate-400 px-3 py-2 text-xs font-semibold text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {downloadingServerManager ? "Downloading..." : "RDP Server Manager (.exe)"}
+                    </button>
+                    <div className="text-[11px] text-slate-500">
+                      The client installer for your users is generated by the Server Manager on your server.
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300">
+                    Your company is not licensed for RDP. Contact Voyager for an RDP license key (VOY-RDP-…).
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3 text-sm">
                 <h3 className="font-semibold text-base mb-1">VPN License (Remote Access)</h3>
+                {!vpnLicensed ? (
+                  <div className="text-xs text-slate-400">
+                    No VPN license. This company is licensed for RDP only.
+                  </div>
+                ) : (
+                <>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Current Plan</span>
                   <span className="font-bold text-sky-300">
@@ -1518,6 +1632,8 @@ export default function VoyagerAdminPortal() {
                   <span className="text-slate-400">Expires</span>
                   <span>{new Date(license.expiresAt).toLocaleDateString()}</span>
                 </div>
+                </>
+                )}
               </div>
 
               <form
@@ -1727,8 +1843,8 @@ export default function VoyagerAdminPortal() {
               </div>
               <div className="flex gap-2 text-xs">
                 {[
-                  [0, "VPN License (Remote Access)"],
-                  [1, "RDP License (RemoteApp Server Manager)"],
+                  [0, "VPN only (Remote Access, no port forwarding)"],
+                  [1, "RDP only (RemoteApp Server Manager)"],
                   [2, "VPN + RDP (both)"],
                 ].map(([value, label]) => (
                   <button

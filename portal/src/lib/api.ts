@@ -42,6 +42,13 @@ export const LICENSE_PLAN_LABELS: Record<number, string> = {
   4: "Self-Hosted",
 };
 
+/** Masked key the API returns for an RDP-only company that has no VPN license. */
+export const NO_VPN_LICENSE = "NO-VPN-LICENSE";
+
+export function hasVpnLicense(license?: { maskedKey: string } | null): boolean {
+  return !!license && license.maskedKey !== NO_VPN_LICENSE;
+}
+
 export const LICENSE_PRODUCT_LABELS: Record<number, string> = {
   0: "VPN",
   1: "RDP",

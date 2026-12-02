@@ -28,6 +28,7 @@ public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLi
                 ["ConnectionStrings:Sqlite"] = $"Data Source={_dbPath}",
                 ["ConnectionStrings:Postgres"] = "",
                 ["Voyager:SeedDemoData"] = "false",
+                ["Voyager:AuthRateLimitPerMinute"] = "1000",
                 ["Voyager:PlatformAdminEmails:0"] = PlatformAdminEmail,
                 ["Voyager:SoftwareStorePath"] = Path.Combine(Path.GetTempPath(), $"voyager_sw_{Guid.NewGuid():N}")
             });
@@ -303,9 +304,20 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
             new LoginRequest(adminEmail, password, null))).Content.ReadFromJsonAsync<AuthResponse>();
         company.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
 
-        // RDP and VPN licenses are separate: the VPN license is untouched (trial), the RDP license is active
+        // RDP and VPN licenses are separate: an RDP-only company has no VPN license (no VPN trial)
         var vpnLic = await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current");
         Assert.Equal(LicensePlan.FreeTrial, vpnLic!.Plan);
+        Assert.Equal("NO-VPN-LICENSE", vpnLic.MaskedKey);
+        Assert.Equal(LicenseStatus.Expired, vpnLic.Status);
+        Assert.Equal(0, vpnLic.DeviceLimit);
+        var rdpOnlyTok = await (await company.PostAsJsonAsync("/api/devices/enrollment-tokens",
+            new CreateEnrollmentTokenRequest("RDP only", AutoApprove: true, MaxUses: 1, ExpiresInHours: 1)))
+            .Content.ReadFromJsonAsync<EnrollmentTokenDto>();
+        var vpnEnroll = await company.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "RDP-ONLY-01", "No VPN", "Windows Server 2022", "1.0.0", $"HW-{Guid.NewGuid():N}",
+            WireGuardKeyPair.Generate().PublicKeyBase64, rdpOnlyTok!.Token, null, []));
+        Assert.Equal(HttpStatusCode.PaymentRequired, vpnEnroll.StatusCode);
+        Assert.Contains("no VPN license", await vpnEnroll.Content.ReadAsStringAsync());
         var rdpLic = await company.GetFromJsonAsync<RemoteAppLicenseDto>("/api/remoteapp/license");
         Assert.True(rdpLic!.HasLicense);
         Assert.Equal("Active", rdpLic.Status);

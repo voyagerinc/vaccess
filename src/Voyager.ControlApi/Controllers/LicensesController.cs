@@ -148,6 +148,10 @@ public sealed class LicensesController(
             companyOrgId = org.Id;
             note = $"Company '{org.Name}' created. Admin login: {user.Email}";
 
+            // RDP-only customer: no VPN trial, the VPN product stays locked until a VPN key is activated.
+            if (issuedKeys.All(k => k.Product == LicenseProduct.RemoteAppRdp))
+                await licenseService.MarkNoVpnLicenseAsync(org.Id, ct);
+
             await auditService.LogAuditAsync(
                 org.Id, User.GetEmail(), "CompanyAccountProvisioned", "Organization", org.Id.ToString(),
                 "Success", HttpContext.GetClientIp(), $"Vendor created company '{org.Name}' with admin {user.Email}.", ct);
