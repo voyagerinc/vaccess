@@ -79,6 +79,11 @@ builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<SystemHealthService>();
 builder.Services.AddScoped<AgentReleaseService>();
 builder.Services.AddScoped<DemoSeedService>();
+builder.Services.AddScoped<PlatformAdminService>();
+builder.Services.AddScoped<UserCredentialService>();
+builder.Services.AddScoped<RemoteAppLicenseService>();
+builder.Services.AddScoped<SoftwareStoreService>();
+builder.Services.AddSingleton<LicenseSigningService>();
 builder.Services.AddHostedService<DeviceHealthMonitorService>();
 
 builder.Services.AddHttpClient();

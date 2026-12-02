@@ -20,3 +20,12 @@ npm-debug.log*
 deploy/.env
 *.pfx
 *.snk
+
+# Python build output (RemoteApp Server Manager)
+voyager_build/build/
+voyager_build/dist/
+__pycache__/
+*.pyc
+# Downloaded by build_exe.bat / CI
+voyager_build/vendor/SumatraPDF.exe
+portal/tsconfig.tsbuildinfo

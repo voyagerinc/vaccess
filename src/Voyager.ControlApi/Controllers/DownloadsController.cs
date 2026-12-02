@@ -2,13 +2,101 @@ using System.IO.Compression;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Voyager.ControlApi.Services;
+using Voyager.Shared.Models;
 
 namespace Voyager.ControlApi.Controllers;
 
 [ApiController]
 [Route("api/downloads")]
-public sealed class DownloadsController(IWebHostEnvironment env) : ControllerBase
+public sealed class DownloadsController(
+    IWebHostEnvironment env,
+    SoftwareStoreService softwareStore,
+    RemoteAppLicenseService remoteAppLicenses,
+    PlatformAdminService platformAdmins,
+    AuditService auditService) : ControllerBase
 {
+    private const long MaxSoftwareUploadBytes = 300L * 1024 * 1024;
+
+    /// <summary>Availability / checksum of the licensed RemoteApp Server Manager and whether this admin may download it.</summary>
+    [HttpGet("remoteapp-server-manager/info")]
+    [Authorize]
+    public async Task<ActionResult<SoftwarePackageDto>> GetRemoteAppServerManagerInfo(CancellationToken ct)
+    {
+        var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        var (allowed, reason) = await CanDownloadLicensedSoftwareAsync(ct);
+        return Ok(new SoftwarePackageDto(
+            SoftwareStoreService.RemoteAppServerManager,
+            pkg is not null,
+            pkg?.Version,
+            pkg?.SizeBytes ?? 0,
+            pkg?.Sha256,
+            pkg?.UpdatedAt,
+            allowed && pkg is not null,
+            pkg is null ? "The software has not been published yet. Please contact Voyager." : reason));
+    }
+
+    /// <summary>Licensed download: company administrators with a valid (non-expired) license only.</summary>
+    [HttpGet("remoteapp-server-manager")]
+    [Authorize]
+    public async Task<IActionResult> DownloadRemoteAppServerManager(CancellationToken ct)
+    {
+        var (allowed, reason) = await CanDownloadLicensedSoftwareAsync(ct);
+        if (!allowed) return StatusCode(StatusCodes.Status403Forbidden, new { error = reason });
+
+        var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        if (pkg is null)
+            return NotFound(new { error = "The RemoteApp Server Manager has not been published yet. Please contact Voyager." });
+
+        await auditService.LogAuditAsync(
+            User.GetOrgId(), User.GetEmail(), "SoftwareDownloaded", "Software", SoftwareStoreService.RemoteAppServerManager,
+            "Success", HttpContext.GetClientIp(), $"Downloaded RemoteApp Server Manager {pkg.Version ?? ""} (sha256 {pkg.Sha256[..12]}...).", ct);
+
+        Response.Headers["X-Content-SHA256"] = pkg.Sha256;
+        return PhysicalFile(pkg.FilePath, "application/octet-stream", SoftwareStoreService.RemoteAppServerManager);
+    }
+
+    /// <summary>Platform admin publishes a new build of the RemoteApp Server Manager EXE (multipart field "file").</summary>
+    [HttpPost("remoteapp-server-manager")]
+    [Authorize]
+    [RequestSizeLimit(MaxSoftwareUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxSoftwareUploadBytes)]
+    public async Task<ActionResult<SoftwarePackageDto>> UploadRemoteAppServerManager(
+        IFormFile? file,
+        [FromForm] string? version,
+        CancellationToken ct)
+    {
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+        if (file is null || file.Length == 0)
+            return BadRequest(new { error = "Choose the Voyager_RemoteApp_Server_Manager.exe file to upload." });
+
+        await using (var probe = file.OpenReadStream())
+        {
+            var mz = new byte[2];
+            if (await probe.ReadAsync(mz, ct) != 2 || mz[0] != (byte)'M' || mz[1] != (byte)'Z')
+                return BadRequest(new { error = "The uploaded file is not a Windows executable (.exe)." });
+        }
+
+        await using var stream = file.OpenReadStream();
+        var pkg = await softwareStore.SaveAsync(SoftwareStoreService.RemoteAppServerManager, stream, version, User.GetEmail(), ct);
+
+        await auditService.LogAuditAsync(
+            User.GetOrgId(), User.GetEmail(), "SoftwarePublished", "Software", SoftwareStoreService.RemoteAppServerManager,
+            "Success", HttpContext.GetClientIp(), $"Published RemoteApp Server Manager {pkg.Version ?? ""} ({pkg.SizeBytes} bytes, sha256 {pkg.Sha256}).", ct);
+
+        return Ok(new SoftwarePackageDto(SoftwareStoreService.RemoteAppServerManager, true, pkg.Version, pkg.SizeBytes, pkg.Sha256, pkg.UpdatedAt, true, null));
+    }
+
+    private async Task<(bool Allowed, string? Reason)> CanDownloadLicensedSoftwareAsync(CancellationToken ct)
+    {
+        if (await platformAdmins.IsPlatformAdminAsync(User, ct)) return (true, null);
+        if (!User.GetOrgRole().IsAdminOrOwner())
+            return (false, "Only company administrators can download the RemoteApp Server Manager.");
+
+        var (usable, reason, _) = await remoteAppLicenses.CheckOrganizationAsync(User.GetOrgId(), ct);
+        return (usable, reason);
+    }
+
     /// <summary>
     /// Downloads the Target Server / Office PC installer bundle (.zip) containing
     /// Install-VoyagerServer.cmd, Voyager.Agent.exe, and pre-filled enrollment config when token is provided.

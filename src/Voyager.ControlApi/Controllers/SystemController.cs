@@ -17,6 +17,7 @@ public sealed class SystemController(
     SystemHealthService healthService,
     AgentReleaseService releaseService,
     AuditService auditService,
+    PlatformAdminService platformAdmins,
     IHttpClientFactory httpClientFactory,
     IOptions<VoyagerOptions> options) : ControllerBase
 {
@@ -78,7 +79,7 @@ public sealed class SystemController(
     [Authorize]
     public async Task<ActionResult<AgentReleaseDto>> PublishAgentRelease([FromBody] PublishAgentReleaseRequest request, CancellationToken ct)
     {
-        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Version))
             return BadRequest(new { error = "Release version is required (e.g. 1.0.1)." });
 
@@ -114,7 +115,7 @@ public sealed class SystemController(
     [Authorize]
     public async Task<IActionResult> GetDeployStatus(CancellationToken ct)
     {
-        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
         if (string.IsNullOrWhiteSpace(_options.UpdaterUrl))
         {
             return Ok(new
@@ -160,7 +161,7 @@ public sealed class SystemController(
 
     private async Task<IActionResult> TriggerUpdaterAsync(string endpoint, string auditAction, CancellationToken ct)
     {
-        if (User.GetOrgRole() != OrganizationRole.Owner)
+        if (User.GetOrgRole() != OrganizationRole.Owner || !await platformAdmins.IsPlatformAdminAsync(User, ct))
             return Forbid();
 
         if (string.IsNullOrWhiteSpace(_options.UpdaterUrl))

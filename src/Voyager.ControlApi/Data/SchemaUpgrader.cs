@@ -60,6 +60,27 @@ public static class SchemaUpgrader
                     "UpdatedByEmail" text NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS "RemoteAppActivations" (
+                    "Id" uuid NOT NULL PRIMARY KEY,
+                    "OrganizationId" uuid NOT NULL,
+                    "MachineIdHash" text NOT NULL,
+                    "Hostname" text NOT NULL,
+                    "SecretHash" text NOT NULL,
+                    "ActivatedByEmail" text NOT NULL,
+                    "AppVersion" text NOT NULL,
+                    "LastIp" text NOT NULL,
+                    "ActivatedAt" timestamp with time zone NOT NULL,
+                    "LastValidatedAt" timestamp with time zone NULL,
+                    "Revoked" boolean NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_RemoteAppActivations_OrganizationId_MachineIdHash" ON "RemoteAppActivations" ("OrganizationId", "MachineIdHash");
+
+                CREATE TABLE IF NOT EXISTS "PlatformSecrets" (
+                    "Name" text NOT NULL PRIMARY KEY,
+                    "Value" text NOT NULL,
+                    "CreatedAt" timestamp with time zone NOT NULL
+                );
+
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateRequested" boolean NOT NULL DEFAULT false;
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "TargetVersion" text NULL;
                 """, ct);
@@ -77,6 +98,27 @@ public static class SchemaUpgrader
                     "AutoUpdateEnabled" INTEGER NOT NULL,
                     "UpdatedAtUtc" INTEGER NOT NULL,
                     "UpdatedByEmail" TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS "RemoteAppActivations" (
+                    "Id" TEXT NOT NULL PRIMARY KEY,
+                    "OrganizationId" TEXT NOT NULL,
+                    "MachineIdHash" TEXT NOT NULL,
+                    "Hostname" TEXT NOT NULL,
+                    "SecretHash" TEXT NOT NULL,
+                    "ActivatedByEmail" TEXT NOT NULL,
+                    "AppVersion" TEXT NOT NULL,
+                    "LastIp" TEXT NOT NULL,
+                    "ActivatedAt" INTEGER NOT NULL,
+                    "LastValidatedAt" INTEGER NULL,
+                    "Revoked" INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_RemoteAppActivations_OrganizationId_MachineIdHash" ON "RemoteAppActivations" ("OrganizationId", "MachineIdHash");
+
+                CREATE TABLE IF NOT EXISTS "PlatformSecrets" (
+                    "Name" TEXT NOT NULL PRIMARY KEY,
+                    "Value" TEXT NOT NULL,
+                    "CreatedAt" INTEGER NOT NULL
                 );
                 """, ct);
 

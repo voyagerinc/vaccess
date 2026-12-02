@@ -287,7 +287,9 @@ public sealed record GenerateLicenseRequest(
     int DurationDays = 365,
     int OfflineGraceHours = 72,
     bool AllowSelfHosted = false,
-    Guid? TargetOrganizationId = null
+    Guid? TargetOrganizationId = null,
+    bool CreateCompanyAccount = false,
+    string? AdminPassword = null
 );
 
 public sealed record IssuedLicenseDto(
@@ -305,7 +307,68 @@ public sealed record IssuedLicenseDto(
     string Status,
     string IssuedByEmail,
     DateTimeOffset IssuedAt,
-    DateTimeOffset? RedeemedAt
+    DateTimeOffset? RedeemedAt,
+    string? InitialAdminPassword = null,
+    string? AccountNote = null
+);
+
+public sealed record LicenseCapabilitiesDto(bool IsPlatformAdmin);
+
+// ---------------------------------------------------------------- RemoteApp Server Manager licensing
+
+public sealed record RemoteAppActivateRequest(
+    string Email,
+    string Password,
+    string? TotpCode,
+    string MachineId,
+    string Hostname,
+    string? AppVersion
+);
+
+public sealed record RemoteAppValidateRequest(
+    Guid ActivationId,
+    string ActivationSecret,
+    string MachineId,
+    string? AppVersion
+);
+
+/// <summary>Base64 JSON payload + RSA-SHA256 (PKCS#1 v1.5) signature over the decoded payload bytes.</summary>
+public sealed record SignedLicenseDocument(string Payload, string Signature, string KeyId);
+
+public sealed record LicensePublicKeyDto(string KeyId, string Modulus, string Exponent);
+
+public sealed record RemoteAppActivateResponse(
+    Guid ActivationId,
+    string ActivationSecret,
+    SignedLicenseDocument License,
+    LicensePublicKeyDto PublicKey
+);
+
+public sealed record RemoteAppValidateResponse(
+    SignedLicenseDocument License,
+    LicensePublicKeyDto PublicKey
+);
+
+public sealed record RemoteAppActivationDto(
+    Guid Id,
+    string Hostname,
+    string ActivatedByEmail,
+    string AppVersion,
+    DateTimeOffset ActivatedAt,
+    DateTimeOffset? LastValidatedAt,
+    string LastIp,
+    bool Revoked
+);
+
+public sealed record SoftwarePackageDto(
+    string Name,
+    bool Available,
+    string? Version,
+    long SizeBytes,
+    string? Sha256,
+    DateTimeOffset? UpdatedAt,
+    bool DownloadAllowed,
+    string? DownloadBlockedReason
 );
 
 public sealed record AuditEventDto(

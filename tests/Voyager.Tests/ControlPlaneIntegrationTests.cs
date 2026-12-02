@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -14,6 +16,7 @@ namespace Voyager.Tests;
 
 public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    public const string PlatformAdminEmail = "vendor-admin@voyager.test";
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voyager_test_{Guid.NewGuid():N}.db");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -24,7 +27,9 @@ public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLi
             {
                 ["ConnectionStrings:Sqlite"] = $"Data Source={_dbPath}",
                 ["ConnectionStrings:Postgres"] = "",
-                ["Voyager:SeedDemoData"] = "false"
+                ["Voyager:SeedDemoData"] = "false",
+                ["Voyager:PlatformAdminEmails:0"] = PlatformAdminEmail,
+                ["Voyager:SoftwareStorePath"] = Path.Combine(Path.GetTempPath(), $"voyager_sw_{Guid.NewGuid():N}")
             });
         });
     }
@@ -207,9 +212,7 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
     public async Task CustomerLicenseGeneration_RedeemAndRevokeLifecycle()
     {
         var vendorClient = factory.CreateClient();
-        var vendorReg = await (await vendorClient.PostAsJsonAsync("/api/auth/register",
-            new RegisterRequest($"vendor_{Guid.NewGuid():N}@cloud.test", "VendorPass!2026", "Cloud Admin", "Voyager Cloud"))).Content.ReadFromJsonAsync<AuthResponse>();
-        vendorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", vendorReg!.AccessToken);
+        await SignInAsPlatformAdminAsync(vendorClient);
 
         // Generate a custom 42-device Business license for a customer
         var genResp = await vendorClient.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
@@ -252,6 +255,138 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
 
         var afterRevokeLic = await customerClient.GetFromJsonAsync<LicenseDto>("/api/licenses/current");
         Assert.Equal(LicenseStatus.Suspended, afterRevokeLic!.Status);
+    }
+
+    private static async Task SignInAsPlatformAdminAsync(HttpClient client)
+    {
+        var resp = await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest(VoyagerApiFactory.PlatformAdminEmail, "VendorPass!2026", "Voyager Vendor", "Voyager Cloud"));
+        if (resp.StatusCode == HttpStatusCode.Conflict)
+            resp = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(VoyagerApiFactory.PlatformAdminEmail, "VendorPass!2026", null));
+        resp.EnsureSuccessStatusCode();
+        var auth = await resp.Content.ReadFromJsonAsync<AuthResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.AccessToken);
+    }
+
+    [Fact]
+    public async Task RemoteAppServerManager_LicenseProvisionActivateValidateAndRevoke()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+        var caps = await vendor.GetFromJsonAsync<LicenseCapabilitiesDto>("/api/licenses/capabilities");
+        Assert.True(caps!.IsPlatformAdmin);
+
+        // Vendor publishes the EXE build
+        using (var form = new MultipartFormDataContent())
+        {
+            form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes("MZ-fake-exe-payload")), "file", "Voyager_RemoteApp_Server_Manager.exe");
+            form.Add(new StringContent("1.1.0"), "version");
+            (await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form)).EnsureSuccessStatusCode();
+        }
+
+        // Vendor creates a 2-server, 30-day license and the company admin account in one step
+        var adminEmail = $"admin_{Guid.NewGuid():N}@company.test";
+        var gen = await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "Sharma Traders", adminEmail, LicensePlan.SmallBusiness, 2, 30, 72, false, null,
+            CreateCompanyAccount: true));
+        gen.EnsureSuccessStatusCode();
+        var issued = await gen.Content.ReadFromJsonAsync<IssuedLicenseDto>();
+        Assert.Equal("Redeemed", issued!.Status);
+        Assert.False(string.IsNullOrWhiteSpace(issued.InitialAdminPassword));
+        var password = issued.InitialAdminPassword!;
+
+        // Company admin logs into the portal and downloads the software
+        var company = factory.CreateClient();
+        var login = await (await company.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(adminEmail, password, null))).Content.ReadFromJsonAsync<AuthResponse>();
+        company.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
+
+        var companyCaps = await company.GetFromJsonAsync<LicenseCapabilitiesDto>("/api/licenses/capabilities");
+        Assert.False(companyCaps!.IsPlatformAdmin);
+        var forbiddenGen = await company.PostAsJsonAsync("/api/licenses/generate",
+            new GenerateLicenseRequest("Self", "self@x.test", LicensePlan.Business, 999, 3650));
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenGen.StatusCode);
+
+        var info = await company.GetFromJsonAsync<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info");
+        Assert.True(info!.DownloadAllowed);
+        Assert.Equal("1.1.0", info.Version);
+        var dl = await company.GetAsync("/api/downloads/remoteapp-server-manager");
+        dl.EnsureSuccessStatusCode();
+        Assert.Equal("MZ-fake-exe-payload", await dl.Content.ReadAsStringAsync());
+
+        // A self-registered trial company cannot download it
+        var trial = factory.CreateClient();
+        var trialAuth = await (await trial.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"trial_{Guid.NewGuid():N}@x.test", "TrialPass!2026", "Trial", "Trial Co"))).Content.ReadFromJsonAsync<AuthResponse>();
+        trial.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", trialAuth!.AccessToken);
+        Assert.Equal(HttpStatusCode.Forbidden, (await trial.GetAsync("/api/downloads/remoteapp-server-manager")).StatusCode);
+
+        // Server Manager on the Windows server: admin signs in -> activation + signed license
+        var server = factory.CreateClient();
+        var machineA = new string('a', 64);
+        var machineB = new string('b', 64);
+        var wrongPw = await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, "wrong-password", null, machineA, "RDS-01", "1.1.0"));
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongPw.StatusCode);
+
+        var act = await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, password, null, machineA, "RDS-01", "1.1.0"));
+        act.EnsureSuccessStatusCode();
+        var activation = await act.Content.ReadFromJsonAsync<RemoteAppActivateResponse>();
+        Assert.True(VerifyLicenseSignature(activation!.PublicKey, activation.License));
+        using (var doc = JsonDocument.Parse(Convert.FromBase64String(activation.License.Payload)))
+        {
+            Assert.True(doc.RootElement.GetProperty("valid").GetBoolean());
+            Assert.Equal("Sharma Traders", doc.RootElement.GetProperty("organizationName").GetString());
+            var expires = doc.RootElement.GetProperty("expiresAt").GetDateTimeOffset();
+            Assert.InRange((expires - DateTimeOffset.UtcNow).TotalDays, 29.9, 30.1);
+        }
+
+        // Tampered payload fails verification
+        var tampered = activation.License with { Payload = Convert.ToBase64String(Encoding.UTF8.GetBytes("{}")) };
+        Assert.False(VerifyLicenseSignature(activation.PublicKey, tampered));
+
+        // Validate with the activation secret; wrong machine id is rejected
+        (await server.PostAsJsonAsync("/api/remoteapp/validate",
+            new RemoteAppValidateRequest(activation.ActivationId, activation.ActivationSecret, machineA, "1.1.0"))).EnsureSuccessStatusCode();
+        var wrongMachine = await server.PostAsJsonAsync("/api/remoteapp/validate",
+            new RemoteAppValidateRequest(activation.ActivationId, activation.ActivationSecret, machineB, "1.1.0"));
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongMachine.StatusCode);
+
+        // Server limit (2): second server ok, third refused
+        (await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, password, null, machineB, "RDS-02", "1.1.0"))).EnsureSuccessStatusCode();
+        var third = await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, password, null, new string('c', 64), "RDS-03", "1.1.0"));
+        Assert.Equal(HttpStatusCode.Forbidden, third.StatusCode);
+
+        // Company admin deactivates RDS-01 from the portal -> next validation says invalid
+        var list = await company.GetFromJsonAsync<List<RemoteAppActivationDto>>("/api/remoteapp/activations");
+        Assert.Equal(2, list!.Count);
+        (await company.PostAsync($"/api/remoteapp/activations/{activation.ActivationId}/revoke", null)).EnsureSuccessStatusCode();
+        var afterRevoke = await (await server.PostAsJsonAsync("/api/remoteapp/validate",
+            new RemoteAppValidateRequest(activation.ActivationId, activation.ActivationSecret, machineA, "1.1.0"))).Content.ReadFromJsonAsync<RemoteAppValidateResponse>();
+        using (var doc = JsonDocument.Parse(Convert.FromBase64String(afterRevoke!.License.Payload)))
+            Assert.False(doc.RootElement.GetProperty("valid").GetBoolean());
+
+        // Vendor revokes the license key -> activation and download are refused
+        (await vendor.PostAsync($"/api/licenses/issued/{issued.Id}/revoke", null)).EnsureSuccessStatusCode();
+        var reAct = await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, password, null, machineA, "RDS-01", "1.1.0"));
+        Assert.Equal(HttpStatusCode.Forbidden, reAct.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await company.GetAsync("/api/downloads/remoteapp-server-manager")).StatusCode);
+    }
+
+    private static bool VerifyLicenseSignature(LicensePublicKeyDto key, SignedLicenseDocument doc)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportParameters(new RSAParameters
+        {
+            Modulus = Convert.FromBase64String(key.Modulus),
+            Exponent = Convert.FromBase64String(key.Exponent)
+        });
+        return rsa.VerifyData(Convert.FromBase64String(doc.Payload), Convert.FromBase64String(doc.Signature),
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
     }
 
     [Fact]
@@ -322,8 +457,15 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
             "REL-HOST-01", "Release Host", "Windows Server 2022", "1.0.0", "HW-REL-01", keys.PublicKeyBase64, tok!.Token)))
             .Content.ReadFromJsonAsync<DeviceEnrollResponse>();
 
-        // Publish v1.0.1 release from License/Control Server
-        var pubResp = await client.PostAsJsonAsync("/api/system/agent-release",
+        // Customer org admins cannot publish platform-wide releases
+        var customerPub = await client.PostAsJsonAsync("/api/system/agent-release",
+            new PublishAgentReleaseRequest("9.9.9", "nope", AutoUpdateEnabled: false));
+        Assert.Equal(HttpStatusCode.Forbidden, customerPub.StatusCode);
+
+        // Publish v1.0.1 release from License/Control Server (vendor platform admin)
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+        var pubResp = await vendor.PostAsJsonAsync("/api/system/agent-release",
             new PublishAgentReleaseRequest("1.0.1", "Relay performance & security patch", AutoUpdateEnabled: false));
         pubResp.EnsureSuccessStatusCode();
         var manifest = await pubResp.Content.ReadFromJsonAsync<AgentReleaseDto>();

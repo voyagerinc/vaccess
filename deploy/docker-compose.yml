@@ -38,8 +38,13 @@ services:
       Voyager__BootstrapAdminPassword: ${VOYAGER_ADMIN_PASSWORD:-}
       Voyager__BootstrapOrganizationName: ${VOYAGER_ORG_NAME:-Voyager}
       Voyager__UpdaterUrl: http://updater:5190
+      Voyager__PlatformAdminEmails__0: ${VOYAGER_PLATFORM_ADMIN_EMAIL:-}
+      Voyager__RemoteAppAllowTrial: ${VOYAGER_REMOTEAPP_ALLOW_TRIAL:-false}
+      Voyager__SoftwareStorePath: /app/software
       Cors__AllowedOrigins__0: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
       Cors__AllowedOrigins__1: http://localhost:3000
+    volumes:
+      - voyager_software:/app/software
     ports:
       - "127.0.0.1:${API_HOST_PORT:-5100}:8080"
 
@@ -106,5 +111,6 @@ services:
 
 volumes:
   voyager_pgdata:
+  voyager_software:
   voyager_caddy_data:
   voyager_caddy_config:

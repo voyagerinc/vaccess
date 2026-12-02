@@ -17,4 +17,17 @@ public sealed class VoyagerOptions
     public string? BootstrapAdminPassword { get; set; }
     public string BootstrapOrganizationName { get; set; } = "Voyager";
     public string? UpdaterUrl { get; set; }
+
+    /// <summary>
+    /// Vendor (platform) administrators who may generate customer licenses, publish software builds
+    /// and control the cloud deployment. BootstrapAdminEmail is always included. When both are empty,
+    /// the Owner(s) of the oldest organization are treated as platform administrators.
+    /// </summary>
+    public string[] PlatformAdminEmails { get; set; } = [];
+
+    /// <summary>Allow organizations on the 14-day FreeTrial (no purchased key) to use the RemoteApp Server Manager.</summary>
+    public bool RemoteAppAllowTrial { get; set; }
+
+    /// <summary>Folder holding uploaded software builds (mount a persistent volume here in Docker).</summary>
+    public string? SoftwareStorePath { get; set; }
 }

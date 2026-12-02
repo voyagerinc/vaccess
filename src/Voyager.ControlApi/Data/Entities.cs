@@ -221,3 +221,27 @@ public sealed class AgentReleaseEntity
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public string UpdatedByEmail { get; set; } = "system@voyager.local";
 }
+
+/// <summary>One Windows server running the RemoteApp Server Manager, bound to an organization's license.</summary>
+public sealed class RemoteAppActivationEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public string MachineIdHash { get; set; } = string.Empty;
+    public string Hostname { get; set; } = string.Empty;
+    public string SecretHash { get; set; } = string.Empty;
+    public string ActivatedByEmail { get; set; } = string.Empty;
+    public string AppVersion { get; set; } = string.Empty;
+    public string LastIp { get; set; } = string.Empty;
+    public DateTimeOffset ActivatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? LastValidatedAt { get; set; }
+    public bool Revoked { get; set; }
+}
+
+/// <summary>Platform-wide key/value secrets persisted in the database (e.g. the license signing key).</summary>
+public sealed class PlatformSecretEntity
+{
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

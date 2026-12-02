@@ -156,6 +156,34 @@ export interface IssuedLicenseDto {
   issuedByEmail: string;
   issuedAt: string;
   redeemedAt?: string;
+  initialAdminPassword?: string | null;
+  accountNote?: string | null;
+}
+
+export interface LicenseCapabilitiesDto {
+  isPlatformAdmin: boolean;
+}
+
+export interface RemoteAppActivationDto {
+  id: string;
+  hostname: string;
+  activatedByEmail: string;
+  appVersion: string;
+  activatedAt: string;
+  lastValidatedAt?: string | null;
+  lastIp: string;
+  revoked: boolean;
+}
+
+export interface SoftwarePackageDto {
+  name: string;
+  available: boolean;
+  version?: string | null;
+  sizeBytes: number;
+  sha256?: string | null;
+  updatedAt?: string | null;
+  downloadAllowed: boolean;
+  downloadBlockedReason?: string | null;
 }
 
 export interface AuditEventDto {
@@ -213,6 +241,45 @@ export interface AgentReleaseDto {
   autoUpdateEnabled: boolean;
   updatedAtUtc: string;
   updatedByEmail: string;
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  const txt = await res.text();
+  try {
+    const body = JSON.parse(txt);
+    if (body?.error) return body.error;
+  } catch {
+    /* not JSON */
+  }
+  return txt || `HTTP ${res.status}`;
+}
+
+/** Authenticated file download (browser links cannot send the Bearer token). */
+export async function downloadAuthenticated(path: string, token: string, fileName: string): Promise<void> {
+  const res = await fetch(`${getApiBase()}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Authenticated multipart upload. */
+export async function uploadAuthenticated<T>(path: string, form: FormData, token: string): Promise<T> {
+  const res = await fetch(`${getApiBase()}${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return res.json() as Promise<T>;
 }
 
 export async function apiRequest<T>(

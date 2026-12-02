@@ -19,6 +19,7 @@ public sealed class AuthController(
     OverlayIpAllocator ipAllocator,
     LicenseService licenseService,
     AuditService auditService,
+    UserCredentialService credentialService,
     IOptions<VoyagerOptions> options) : ControllerBase
 {
     private readonly VoyagerOptions _options = options.Value;
@@ -81,39 +82,18 @@ public sealed class AuthController(
     [EnableRateLimiting("auth")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request, CancellationToken ct)
     {
-        var normEmail = request.Email.Trim().ToUpperInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
-        if (user is null || user.Status != "Active" || !SecurityHelpers.VerifyPassword(user, request.Password))
+        var (outcome, user) = await credentialService.VerifyAsync(request.Email, request.Password, request.TotpCode, ct);
+        switch (outcome)
         {
-            return Unauthorized(new { error = "Invalid email or password." });
-        }
-
-        if (user.MfaEnabled)
-        {
-            if (string.IsNullOrWhiteSpace(request.TotpCode))
-            {
+            case CredentialCheckOutcome.InvalidCredentials:
+                return Unauthorized(new { error = "Invalid email or password." });
+            case CredentialCheckOutcome.MfaRequired:
                 return Ok(new AuthResponse(true, null, null, null, null, []));
-            }
-
-            bool totpOk = !string.IsNullOrWhiteSpace(user.MfaSecretBase32) &&
-                          TotpHelper.VerifyCode(user.MfaSecretBase32, request.TotpCode);
-
-            if (!totpOk)
-            {
-                var recoveryCodes = JsonSerializer.Deserialize<List<string>>(user.RecoveryCodesJson) ?? [];
-                var hashedInput = SecurityHelpers.Sha256Hex(request.TotpCode.Trim().ToUpperInvariant());
-                if (recoveryCodes.Remove(hashedInput))
-                {
-                    user.RecoveryCodesJson = JsonSerializer.Serialize(recoveryCodes);
-                    await db.SaveChangesAsync(ct);
-                    totpOk = true;
-                }
-            }
-
-            if (!totpOk)
+            case CredentialCheckOutcome.InvalidMfaCode:
                 return Unauthorized(new { error = "Invalid MFA verification code." });
         }
 
+        if (user is null) return Unauthorized(new { error = "Invalid email or password." });
         var memberships = await GetUserMembershipsAsync(user.Id, ct);
         if (memberships.Count == 0)
             return Forbid();

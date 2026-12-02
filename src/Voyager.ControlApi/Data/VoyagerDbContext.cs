@@ -20,6 +20,8 @@ public sealed class VoyagerDbContext(DbContextOptions<VoyagerDbContext> options)
     public DbSet<IssuedLicenseEntity> IssuedLicenses => Set<IssuedLicenseEntity>();
     public DbSet<TunnelSessionEntity> TunnelSessions => Set<TunnelSessionEntity>();
     public DbSet<AgentReleaseEntity> AgentReleases => Set<AgentReleaseEntity>();
+    public DbSet<RemoteAppActivationEntity> RemoteAppActivations => Set<RemoteAppActivationEntity>();
+    public DbSet<PlatformSecretEntity> PlatformSecrets => Set<PlatformSecretEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -62,6 +64,16 @@ public sealed class VoyagerDbContext(DbContextOptions<VoyagerDbContext> options)
         modelBuilder.Entity<IssuedLicenseEntity>(b =>
         {
             b.HasIndex(l => l.KeyHash).IsUnique();
+        });
+
+        modelBuilder.Entity<RemoteAppActivationEntity>(b =>
+        {
+            b.HasIndex(a => new { a.OrganizationId, a.MachineIdHash });
+        });
+
+        modelBuilder.Entity<PlatformSecretEntity>(b =>
+        {
+            b.HasKey(p => p.Name);
         });
 
         modelBuilder.Entity<TunnelSessionEntity>(b =>

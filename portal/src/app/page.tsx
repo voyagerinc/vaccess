@@ -19,6 +19,7 @@ import {
   Server,
   Copy,
   Trash2,
+  Upload,
 } from "lucide-react";
 import {
   API_BASE,
@@ -35,6 +36,11 @@ import {
   ConnectionEventDto,
   SystemHealthDto,
   AgentReleaseDto,
+  LicenseCapabilitiesDto,
+  RemoteAppActivationDto,
+  SoftwarePackageDto,
+  downloadAuthenticated,
+  uploadAuthenticated,
   DEVICE_STATUS_LABELS,
   ROLE_LABELS,
   CONNECTION_TYPE_LABELS,
@@ -115,6 +121,22 @@ export default function VoyagerAdminPortal() {
   const [genDeviceLimit, setGenDeviceLimit] = useState(50);
   const [genDays, setGenDays] = useState(365);
   const [lastGeneratedKey, setLastGeneratedKey] = useState<string | null>(null);
+  const [genCreateAccount, setGenCreateAccount] = useState(true);
+  const [genAdminPassword, setGenAdminPassword] = useState("");
+  const [lastGeneratedAccount, setLastGeneratedAccount] = useState<{
+    email: string;
+    password?: string | null;
+    note?: string | null;
+  } | null>(null);
+
+  // Vendor vs. company admin, RemoteApp Server Manager software & activations
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [serverManagerInfo, setServerManagerInfo] = useState<SoftwarePackageDto | null>(null);
+  const [remoteActivations, setRemoteActivations] = useState<RemoteAppActivationDto[]>([]);
+  const [downloadingServerManager, setDownloadingServerManager] = useState(false);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadVersion, setUploadVersion] = useState("1.1.0");
+  const [uploading, setUploading] = useState(false);
 
   const [mfaSetup, setMfaSetup] = useState<{
     secretBase32: string;
@@ -156,15 +178,44 @@ export default function VoyagerAdminPortal() {
         setTokens([]);
       }
 
+      let platformAdmin = false;
       try {
-        const issued = await apiRequest<IssuedLicenseDto[]>(
-          "/api/licenses/issued",
-          {},
-          token
-        );
-        setIssuedLicenses(issued);
+        const caps = await apiRequest<LicenseCapabilitiesDto>("/api/licenses/capabilities", {}, token);
+        platformAdmin = caps.isPlatformAdmin;
       } catch {
+        platformAdmin = false;
+      }
+      setIsPlatformAdmin(platformAdmin);
+
+      if (platformAdmin) {
+        try {
+          const issued = await apiRequest<IssuedLicenseDto[]>(
+            "/api/licenses/issued",
+            {},
+            token
+          );
+          setIssuedLicenses(issued);
+        } catch {
+          setIssuedLicenses([]);
+        }
+      } else {
         setIssuedLicenses([]);
+      }
+
+      try {
+        setServerManagerInfo(
+          await apiRequest<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info", {}, token)
+        );
+      } catch {
+        setServerManagerInfo(null);
+      }
+
+      try {
+        setRemoteActivations(
+          await apiRequest<RemoteAppActivationDto[]>("/api/remoteapp/activations", {}, token)
+        );
+      } catch {
+        setRemoteActivations([]);
       }
 
       try {
@@ -492,17 +543,83 @@ export default function VoyagerAdminPortal() {
             durationDays: genDays,
             offlineGraceHours: 72,
             allowSelfHosted: genPlan === 4,
+            createCompanyAccount: genCreateAccount,
+            adminPassword: genCreateAccount && genAdminPassword ? genAdminPassword : null,
           }),
         },
         token
       );
       setLastGeneratedKey(generated.licenseKey);
+      setLastGeneratedAccount(
+        genCreateAccount
+          ? {
+              email: generated.customerEmail,
+              password: generated.initialAdminPassword,
+              note: generated.accountNote,
+            }
+          : null
+      );
       setGenCustomerName("");
       setGenCustomerEmail("");
+      setGenAdminPassword("");
       setNotice(`Generated license ${generated.licenseKey} for ${generated.customerName}.`);
       await loadDashboardData();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "License generation failed");
+    }
+  }
+
+  async function handleDownloadServerManager() {
+    if (!token) return;
+    setError(null);
+    setDownloadingServerManager(true);
+    try {
+      await downloadAuthenticated(
+        "/api/downloads/remoteapp-server-manager",
+        token,
+        "Voyager_RemoteApp_Server_Manager.exe"
+      );
+      setNotice("Download started. Copy the EXE to your Remote Desktop server and run it as Administrator.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Download failed");
+    } finally {
+      setDownloadingServerManager(false);
+    }
+  }
+
+  async function handleUploadServerManager(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !uploadFile) return;
+    setError(null);
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", uploadFile);
+      form.append("version", uploadVersion);
+      const info = await uploadAuthenticated<SoftwarePackageDto>(
+        "/api/downloads/remoteapp-server-manager",
+        form,
+        token
+      );
+      setServerManagerInfo(info);
+      setUploadFile(null);
+      setNotice(`Published RemoteApp Server Manager ${info.version ?? ""}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleRevokeActivation(id: string, hostname: string) {
+    if (!confirm(`Deactivate the RemoteApp Server Manager on ${hostname}? It will stop working there until an administrator signs in again.`)) return;
+    setError(null);
+    try {
+      await apiRequest(`/api/remoteapp/activations/${id}/revoke`, { method: "POST" }, token);
+      setNotice(`Server ${hostname} deactivated.`);
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Deactivation failed");
     }
   }
 
@@ -1408,7 +1525,142 @@ export default function VoyagerAdminPortal() {
               </form>
             </div>
 
-            {/* CUSTOMER LICENSE GENERATOR */}
+            {/* REMOTEAPP SERVER MANAGER: licensed download + activated servers */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4 text-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-base">RemoteApp Server Manager</h3>
+                  <p className="text-xs text-slate-400 mt-1 max-w-xl">
+                    Publish programs on your Remote Desktop server and generate the client installer for your users.
+                    Run it on the server as Administrator and sign in with this same portal login (email + password).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadServerManager}
+                  disabled={!serverManagerInfo?.downloadAllowed || downloadingServerManager}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 px-4 py-2 text-xs font-semibold text-white"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {downloadingServerManager ? "Downloading..." : "Download Server Manager (.exe)"}
+                </button>
+              </div>
+
+              {serverManagerInfo && !serverManagerInfo.downloadAllowed && serverManagerInfo.downloadBlockedReason && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300">
+                  {serverManagerInfo.downloadBlockedReason}
+                </div>
+              )}
+
+              {serverManagerInfo?.available && (
+                <div className="text-xs text-slate-400 space-y-0.5">
+                  <div>
+                    Version <span className="text-slate-200">{serverManagerInfo.version ?? "-"}</span>
+                    {serverManagerInfo.updatedAt && <> · published {new Date(serverManagerInfo.updatedAt).toLocaleDateString()}</>}
+                    {" "}· {(serverManagerInfo.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                  </div>
+                  {serverManagerInfo.sha256 && (
+                    <div className="break-all">
+                      SHA-256: <code className="text-slate-300">{serverManagerInfo.sha256}</code>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <ol className="list-decimal list-inside text-xs text-slate-300 space-y-1">
+                <li>Download the Server Manager and copy it to your Remote Desktop server.</li>
+                <li>Run it (it asks for Administrator rights) and sign in with your company admin email &amp; password.</li>
+                <li>Publish your programs, then click <strong>Generate Client Installer</strong> and give it to your users.</li>
+              </ol>
+              <p className="text-xs text-slate-500">
+                The license period is checked online every few hours. The server keeps working offline for up to{" "}
+                {license.offlineGraceHours} hours. Each activated server uses one slot of your{" "}
+                {license.deviceLimit}-device quota.
+              </p>
+
+              <div>
+                <h4 className="font-semibold text-xs uppercase text-slate-400 mb-2">
+                  Activated servers ({remoteActivations.filter((a) => !a.revoked).length} / {license.deviceLimit})
+                </h4>
+                {remoteActivations.length === 0 ? (
+                  <div className="text-xs text-slate-500">No server has been activated yet.</div>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 uppercase">
+                      <tr>
+                        <th className="py-2">Server</th>
+                        <th className="py-2">Activated by</th>
+                        <th className="py-2">Last check</th>
+                        <th className="py-2">Version</th>
+                        <th className="py-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {remoteActivations.map((a) => (
+                        <tr key={a.id} className={a.revoked ? "opacity-50" : ""}>
+                          <td className="py-2 font-medium text-white">{a.hostname}</td>
+                          <td className="py-2">{a.activatedByEmail}</td>
+                          <td className="py-2">
+                            {a.lastValidatedAt ? new Date(a.lastValidatedAt).toLocaleString() : "-"}
+                            <div className="text-slate-500">{a.lastIp}</div>
+                          </td>
+                          <td className="py-2">{a.appVersion || "-"}</td>
+                          <td className="py-2 text-right">
+                            {a.revoked ? (
+                              <span className="text-slate-500">Deactivated</span>
+                            ) : (
+                              <button
+                                onClick={() => handleRevokeActivation(a.id, a.hostname)}
+                                className="rounded bg-red-600/70 px-2.5 py-1 text-white"
+                              >
+                                Deactivate
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {isPlatformAdmin && (
+                <form
+                  onSubmit={handleUploadServerManager}
+                  className="rounded-lg border border-slate-700 bg-slate-950 p-4 space-y-2"
+                >
+                  <div className="font-semibold text-xs">Publish new build (vendor only)</div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <input
+                      type="file"
+                      accept=".exe"
+                      onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+                      className="text-xs text-slate-300"
+                    />
+                    <input
+                      value={uploadVersion}
+                      onChange={(e) => setUploadVersion(e.target.value)}
+                      placeholder="Version"
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 w-24"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!uploadFile || uploading}
+                      className="inline-flex items-center gap-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 px-3 py-1.5 font-semibold text-white"
+                    >
+                      <Upload className="w-3 h-3" /> {uploading ? "Uploading..." : "Upload"}
+                    </button>
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Build with <code>voyager_build\build_exe.bat</code> and upload <code>dist\Voyager_RemoteApp_Server_Manager.exe</code>.
+                  </div>
+                </form>
+              )}
+            </div>
+
+
+            {/* CUSTOMER LICENSE GENERATOR (vendor only) */}
+            {isPlatformAdmin && (
             <form
               onSubmit={handleGenerateCustomerLicense}
               className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4"
@@ -1464,6 +1716,29 @@ export default function VoyagerAdminPortal() {
                   className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
                 />
               </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-2 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={genCreateAccount}
+                    onChange={(e) => setGenCreateAccount(e.target.checked)}
+                  />
+                  Create company admin login &amp; activate license now
+                </label>
+                {genCreateAccount && (
+                  <input
+                    type="text"
+                    value={genAdminPassword}
+                    onChange={(e) => setGenAdminPassword(e.target.value)}
+                    placeholder="Admin password (blank = auto-generate)"
+                    className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm w-72"
+                    minLength={8}
+                  />
+                )}
+                <span className="text-slate-500">
+                  Customer email becomes the login ID. Validity days = license period; device limit = max servers/devices.
+                </span>
+              </div>
               <button
                 type="submit"
                 className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white"
@@ -1486,9 +1761,43 @@ export default function VoyagerAdminPortal() {
                   </button>
                 </div>
               )}
-            </form>
 
-            {issuedLicenses.length > 0 && (
+              {lastGeneratedAccount && (
+                <div className="rounded-lg border border-sky-500/40 bg-slate-950 p-3 text-xs space-y-1">
+                  <div className="text-slate-300">{lastGeneratedAccount.note}</div>
+                  <div>
+                    <span className="text-slate-400">Login ID: </span>
+                    <code className="text-sky-300">{lastGeneratedAccount.email}</code>
+                  </div>
+                  {lastGeneratedAccount.password && (
+                    <div className="flex items-center gap-3">
+                      <span>
+                        <span className="text-slate-400">Password (shown once): </span>
+                        <code className="text-sky-300 font-bold">{lastGeneratedAccount.password}</code>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigator.clipboard.writeText(
+                            `Portal: ${typeof window !== "undefined" ? window.location.origin : ""}\nLogin ID: ${lastGeneratedAccount.email}\nPassword: ${lastGeneratedAccount.password}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                      >
+                        <Copy className="w-3 h-3" /> Copy login details
+                      </button>
+                    </div>
+                  )}
+                  <div className="text-slate-500">
+                    Send these to the company admin. They sign in to this portal, open Licensing, download the
+                    RemoteApp Server Manager and sign in with the same login on their server.
+                  </div>
+                </div>
+              )}
+            </form>
+            )}
+
+            {isPlatformAdmin && issuedLicenses.length > 0 && (
               <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-950 text-slate-400 uppercase">
@@ -1645,6 +1954,7 @@ export default function VoyagerAdminPortal() {
               </div>
             )}
 
+            {isPlatformAdmin && (
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -1722,6 +2032,7 @@ export default function VoyagerAdminPortal() {
                 </div>
               </form>
             </div>
+            )}
           </div>
         )}
       </main>

@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Voyager.ControlApi.Data;
 using Voyager.ControlApi.Services;
 using Voyager.Shared.Models;
 
@@ -9,7 +11,10 @@ namespace Voyager.ControlApi.Controllers;
 [Authorize]
 [Route("api/licenses")]
 public sealed class LicensesController(
+    VoyagerDbContext db,
     LicenseService licenseService,
+    PlatformAdminService platformAdmins,
+    OverlayIpAllocator ipAllocator,
     AuditService auditService) : ControllerBase
 {
     [HttpGet("current")]
@@ -19,6 +24,10 @@ public sealed class LicensesController(
         var entity = await licenseService.EnsureOrganizationLicenseAsync(orgId, ct);
         return Ok(await licenseService.ToDtoAsync(entity, ct));
     }
+
+    [HttpGet("capabilities")]
+    public async Task<ActionResult<LicenseCapabilitiesDto>> GetCapabilities(CancellationToken ct)
+        => Ok(new LicenseCapabilitiesDto(await platformAdmins.IsPlatformAdminAsync(User, ct)));
 
     [HttpPost("activate")]
     public async Task<ActionResult<LicenseDto>> ActivateLicense([FromBody] ActivateLicenseRequest request, CancellationToken ct)
@@ -36,33 +45,120 @@ public sealed class LicensesController(
         return Ok(dto);
     }
 
+    /// <summary>
+    /// Vendor issues a license. With CreateCompanyAccount the customer's company + admin login are created
+    /// (or the existing admin's company is used) and the license is activated immediately.
+    /// </summary>
     [HttpPost("generate")]
     public async Task<ActionResult<IssuedLicenseDto>> GenerateCustomerLicense([FromBody] GenerateLicenseRequest request, CancellationToken ct)
     {
-        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
         if (string.IsNullOrWhiteSpace(request.CustomerName) || string.IsNullOrWhiteSpace(request.CustomerEmail))
             return BadRequest(new { error = "Customer name and customer email are required." });
+
+        UserEntity? existingUser = null;
+        Guid? existingAdminOrgId = null;
+        if (request.CreateCompanyAccount)
+        {
+            if (!string.IsNullOrEmpty(request.AdminPassword) && request.AdminPassword.Length < 8)
+                return BadRequest(new { error = "The company admin password must be at least 8 characters." });
+
+            var normEmail = request.CustomerEmail.Trim().ToUpperInvariant();
+            existingUser = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
+            if (existingUser is not null)
+            {
+                existingAdminOrgId = await db.Memberships
+                    .Where(m => m.UserId == existingUser.Id && m.Status == "Active" && m.Role == OrganizationRole.Owner)
+                    .Select(m => (Guid?)m.OrganizationId)
+                    .FirstOrDefaultAsync(ct);
+                if (existingAdminOrgId is null)
+                    return Conflict(new { error = "An account with this email already exists but does not own a company. Use a different email or untick 'Create company account'." });
+            }
+        }
 
         var issued = await licenseService.GenerateCustomerLicenseAsync(request, User.GetEmail(), ct);
 
         await auditService.LogAuditAsync(
             User.GetOrgId(), User.GetEmail(), "LicenseGenerated", "IssuedLicense", issued.Id.ToString(),
-            "Success", HttpContext.GetClientIp(), $"Generated {issued.Plan} key for {issued.CustomerName} ({issued.DeviceLimit} devices).", ct);
+            "Success", HttpContext.GetClientIp(), $"Generated {issued.Plan} key for {issued.CustomerName} ({issued.DeviceLimit} devices, {issued.DurationDays} days).", ct);
 
-        return Ok(issued);
+        if (!request.CreateCompanyAccount) return Ok(issued);
+
+        string? initialPassword = null;
+        string note;
+        Guid companyOrgId;
+
+        if (existingUser is not null)
+        {
+            companyOrgId = existingAdminOrgId!.Value;
+            var orgName = await db.Organizations.Where(o => o.Id == companyOrgId).Select(o => o.Name).FirstAsync(ct);
+            note = $"Existing account {existingUser.Email}: license activated on '{orgName}'. They sign in with their current password.";
+        }
+        else
+        {
+            initialPassword = string.IsNullOrEmpty(request.AdminPassword)
+                ? $"Voy-{SecurityHelpers.GenerateSecureToken(9)}"
+                : request.AdminPassword;
+
+            var org = new OrganizationEntity
+            {
+                Name = request.CustomerName.Trim(),
+                Status = "Active",
+                Plan = request.Plan,
+                SubnetThirdOctet = await ipAllocator.AllocateOrgThirdOctetAsync(ct),
+                NextHostOctet = 10
+            };
+            db.Organizations.Add(org);
+
+            var user = new UserEntity
+            {
+                Email = request.CustomerEmail.Trim(),
+                NormalizedEmail = request.CustomerEmail.Trim().ToUpperInvariant(),
+                FullName = $"{request.CustomerName.Trim()} Admin",
+                Status = "Active"
+            };
+            user.PasswordHash = SecurityHelpers.HashPassword(user, initialPassword);
+            db.Users.Add(user);
+            db.Memberships.Add(new MembershipEntity
+            {
+                OrganizationId = org.Id,
+                UserId = user.Id,
+                Role = OrganizationRole.Owner,
+                Status = "Active"
+            });
+            await db.SaveChangesAsync(ct);
+
+            companyOrgId = org.Id;
+            note = $"Company '{org.Name}' created. Admin login: {user.Email}";
+
+            await auditService.LogAuditAsync(
+                org.Id, User.GetEmail(), "CompanyAccountProvisioned", "Organization", org.Id.ToString(),
+                "Success", HttpContext.GetClientIp(), $"Vendor created company '{org.Name}' with admin {user.Email}.", ct);
+        }
+
+        var (ok, error, _) = await licenseService.ActivateKeyAsync(companyOrgId, issued.LicenseKey, ct);
+        if (!ok)
+            return Ok(issued with { InitialAdminPassword = initialPassword, AccountNote = $"{note}. License NOT activated: {error}" });
+
+        await auditService.LogAuditAsync(
+            companyOrgId, User.GetEmail(), "LicenseActivated", "License", issued.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Vendor activated {issued.Plan} license for the company.", ct);
+
+        var refreshed = (await licenseService.ListIssuedLicensesAsync(ct)).First(l => l.Id == issued.Id);
+        return Ok(refreshed with { InitialAdminPassword = initialPassword, AccountNote = note });
     }
 
     [HttpGet("issued")]
     public async Task<ActionResult<List<IssuedLicenseDto>>> ListIssuedLicenses(CancellationToken ct)
     {
-        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
         return Ok(await licenseService.ListIssuedLicensesAsync(ct));
     }
 
     [HttpPost("issued/{issuedLicenseId:guid}/revoke")]
     public async Task<IActionResult> RevokeIssuedLicense(Guid issuedLicenseId, CancellationToken ct)
     {
-        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
         var ok = await licenseService.RevokeIssuedLicenseAsync(issuedLicenseId, ct);
         if (!ok) return NotFound();
 
