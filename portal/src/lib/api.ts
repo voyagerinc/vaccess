@@ -42,6 +42,11 @@ export const LICENSE_PLAN_LABELS: Record<number, string> = {
   4: "Self-Hosted",
 };
 
+export const LICENSE_PRODUCT_LABELS: Record<number, string> = {
+  0: "VPN",
+  1: "RDP",
+};
+
 export const LICENSE_STATUS_LABELS: Record<number, string> = {
   0: "Trial",
   1: "Active",
@@ -158,6 +163,19 @@ export interface IssuedLicenseDto {
   redeemedAt?: string;
   initialAdminPassword?: string | null;
   accountNote?: string | null;
+  product: number;
+}
+
+/** RDP (RemoteApp Server Manager) license - separate from the VPN license. */
+export interface RemoteAppLicenseDto {
+  hasLicense: boolean;
+  status: string;
+  serverLimit: number;
+  activeServers: number;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+  offlineGraceHours: number;
+  maskedKey?: string | null;
 }
 
 export interface LicenseCapabilitiesDto {

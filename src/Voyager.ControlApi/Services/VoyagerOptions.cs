@@ -25,9 +25,6 @@ public sealed class VoyagerOptions
     /// </summary>
     public string[] PlatformAdminEmails { get; set; } = [];
 
-    /// <summary>Allow organizations on the 14-day FreeTrial (no purchased key) to use the RemoteApp Server Manager.</summary>
-    public bool RemoteAppAllowTrial { get; set; }
-
     /// <summary>Folder holding uploaded software builds (mount a persistent volume here in Docker).</summary>
     public string? SoftwareStorePath { get; set; }
 }

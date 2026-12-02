@@ -74,6 +74,12 @@ public sealed class RemoteAppController(
     public async Task<ActionResult<LicensePublicKeyDto>> GetPublicKey(CancellationToken ct)
         => Ok(await signer.GetPublicKeyAsync(db, ct));
 
+    /// <summary>The organization's RDP license (separate from the VPN license).</summary>
+    [HttpGet("license")]
+    [Authorize]
+    public async Task<ActionResult<RemoteAppLicenseDto>> GetLicense(CancellationToken ct)
+        => Ok(await remoteAppLicenses.GetLicenseDtoAsync(User.GetOrgId(), ct));
+
     [HttpGet("activations")]
     [Authorize]
     public async Task<ActionResult<List<RemoteAppActivationDto>>> ListActivations(CancellationToken ct)

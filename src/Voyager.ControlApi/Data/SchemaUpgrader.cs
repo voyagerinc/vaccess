@@ -81,6 +81,21 @@ public static class SchemaUpgrader
                     "CreatedAt" timestamp with time zone NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS "RemoteAppLicenses" (
+                    "Id" uuid NOT NULL PRIMARY KEY,
+                    "OrganizationId" uuid NOT NULL,
+                    "ServerLimit" integer NOT NULL,
+                    "StartsAt" timestamp with time zone NOT NULL,
+                    "ExpiresAt" timestamp with time zone NOT NULL,
+                    "OfflineGraceHours" integer NOT NULL,
+                    "Suspended" boolean NOT NULL,
+                    "LicenseKeyHash" text NOT NULL,
+                    "MaskedKey" text NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS "IX_RemoteAppLicenses_OrganizationId" ON "RemoteAppLicenses" ("OrganizationId");
+
+                ALTER TABLE "IssuedLicenses" ADD COLUMN IF NOT EXISTS "Product" integer NOT NULL DEFAULT 0;
+
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateRequested" boolean NOT NULL DEFAULT false;
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "TargetVersion" text NULL;
                 """, ct);
@@ -120,7 +135,22 @@ public static class SchemaUpgrader
                     "Value" TEXT NOT NULL,
                     "CreatedAt" INTEGER NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS "RemoteAppLicenses" (
+                    "Id" TEXT NOT NULL PRIMARY KEY,
+                    "OrganizationId" TEXT NOT NULL,
+                    "ServerLimit" INTEGER NOT NULL,
+                    "StartsAt" INTEGER NOT NULL,
+                    "ExpiresAt" INTEGER NOT NULL,
+                    "OfflineGraceHours" INTEGER NOT NULL,
+                    "Suspended" INTEGER NOT NULL,
+                    "LicenseKeyHash" TEXT NOT NULL,
+                    "MaskedKey" TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS "IX_RemoteAppLicenses_OrganizationId" ON "RemoteAppLicenses" ("OrganizationId");
                 """, ct);
+
+            await EnsureSqliteColumnAsync(db, "IssuedLicenses", "Product", "INTEGER NOT NULL DEFAULT 0", ct);
 
             await EnsureSqliteColumnAsync(db, "Devices", "UpdateRequested", "INTEGER NOT NULL DEFAULT 0", ct);
             await EnsureSqliteColumnAsync(db, "Devices", "TargetVersion", "TEXT NULL", ct);

@@ -192,6 +192,7 @@ public sealed class IssuedLicenseEntity
     public string IssuedByEmail { get; set; } = string.Empty;
     public DateTimeOffset IssuedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? RedeemedAt { get; set; }
+    public LicenseProduct Product { get; set; } = LicenseProduct.RemoteAccessVpn;
 }
 
 public sealed class TunnelSessionEntity
@@ -220,6 +221,23 @@ public sealed class AgentReleaseEntity
     public bool AutoUpdateEnabled { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public string UpdatedByEmail { get; set; } = "system@voyager.local";
+}
+
+/// <summary>
+/// RDP license (RemoteApp Server Manager) of an organization. Independent of the VPN LicenseEntity:
+/// own period, server limit and status.
+/// </summary>
+public sealed class RemoteAppLicenseEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public int ServerLimit { get; set; } = 1;
+    public DateTimeOffset StartsAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset ExpiresAt { get; set; } = DateTimeOffset.UtcNow.AddDays(365);
+    public int OfflineGraceHours { get; set; } = 72;
+    public bool Suspended { get; set; }
+    public string LicenseKeyHash { get; set; } = string.Empty;
+    public string MaskedKey { get; set; } = string.Empty;
 }
 
 /// <summary>One Windows server running the RemoteApp Server Manager, bound to an organization's license.</summary>

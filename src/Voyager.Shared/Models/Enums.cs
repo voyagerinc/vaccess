@@ -32,6 +32,15 @@ public enum TransportMode
     RelayTunnelFallback = 1
 }
 
+/// <summary>Separately licensed products.</summary>
+public enum LicenseProduct
+{
+    /// <summary>Voyager Remote Access (WireGuard VPN / relay): device quota per organization.</summary>
+    RemoteAccessVpn = 0,
+    /// <summary>Voyager RemoteApp Server Manager (RDP RemoteApps): server activations per organization.</summary>
+    RemoteAppRdp = 1
+}
+
 public enum LicensePlan
 {
     FreeTrial = 0,

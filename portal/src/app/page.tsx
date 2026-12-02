@@ -38,7 +38,9 @@ import {
   AgentReleaseDto,
   LicenseCapabilitiesDto,
   RemoteAppActivationDto,
+  RemoteAppLicenseDto,
   SoftwarePackageDto,
+  LICENSE_PRODUCT_LABELS,
   downloadAuthenticated,
   uploadAuthenticated,
   DEVICE_STATUS_LABELS,
@@ -118,6 +120,8 @@ export default function VoyagerAdminPortal() {
   const [genCustomerName, setGenCustomerName] = useState("");
   const [genCustomerEmail, setGenCustomerEmail] = useState("");
   const [genPlan, setGenPlan] = useState(2);
+  const [genProduct, setGenProduct] = useState(0);
+  const [rdpLicense, setRdpLicense] = useState<RemoteAppLicenseDto | null>(null);
   const [genDeviceLimit, setGenDeviceLimit] = useState(50);
   const [genDays, setGenDays] = useState(365);
   const [lastGeneratedKey, setLastGeneratedKey] = useState<string | null>(null);
@@ -208,6 +212,12 @@ export default function VoyagerAdminPortal() {
         );
       } catch {
         setServerManagerInfo(null);
+      }
+
+      try {
+        setRdpLicense(await apiRequest<RemoteAppLicenseDto>("/api/remoteapp/license", {}, token));
+      } catch {
+        setRdpLicense(null);
       }
 
       try {
@@ -544,6 +554,7 @@ export default function VoyagerAdminPortal() {
             offlineGraceHours: 72,
             allowSelfHosted: genPlan === 4,
             createCompanyAccount: genCreateAccount,
+            product: genProduct,
             adminPassword: genCreateAccount && genAdminPassword ? genAdminPassword : null,
           }),
         },
@@ -1472,7 +1483,7 @@ export default function VoyagerAdminPortal() {
           <div className="space-y-6 max-w-4xl">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3 text-sm">
-                <h3 className="font-semibold text-base mb-1">Organization License</h3>
+                <h3 className="font-semibold text-base mb-1">VPN License (Remote Access)</h3>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Current Plan</span>
                   <span className="font-bold text-sky-300">
@@ -1505,9 +1516,10 @@ export default function VoyagerAdminPortal() {
                 onSubmit={handleActivateLicense}
                 className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3"
               >
-                <h3 className="font-semibold text-base">Activate Customer License Key</h3>
+                <h3 className="font-semibold text-base">Activate License Key (VPN or RDP)</h3>
                 <p className="text-xs text-slate-400">
-                  Paste a generated key (e.g. <code>VOY-BIZ-XXXX-XXXX-XXXX</code>) to unlock device quota and features.
+                  Paste a key from Voyager: <code>VOY-BIZ-…</code> / <code>VOY-SB-…</code> keys activate the VPN license,{" "}
+                  <code>VOY-RDP-…</code> keys activate the RDP license (RemoteApp Server Manager).
                 </p>
                 <div className="flex gap-2 pt-2">
                   <input
@@ -1529,7 +1541,7 @@ export default function VoyagerAdminPortal() {
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4 text-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-semibold text-base">RemoteApp Server Manager</h3>
+                  <h3 className="font-semibold text-base">RDP License – RemoteApp Server Manager</h3>
                   <p className="text-xs text-slate-400 mt-1 max-w-xl">
                     Publish programs on your Remote Desktop server and generate the client installer for your users.
                     Run it on the server as Administrator and sign in with this same portal login (email + password).
@@ -1544,6 +1556,39 @@ export default function VoyagerAdminPortal() {
                   <Download className="w-3.5 h-3.5" />
                   {downloadingServerManager ? "Downloading..." : "Download Server Manager (.exe)"}
                 </button>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+                  <div className="text-slate-400">Status</div>
+                  <div
+                    className={`font-semibold ${
+                      rdpLicense?.status === "Active"
+                        ? "text-emerald-400"
+                        : rdpLicense?.status === "GracePeriod"
+                        ? "text-amber-400"
+                        : "text-red-400"
+                    }`}
+                  >
+                    {rdpLicense?.hasLicense ? rdpLicense.status : "No RDP license"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+                  <div className="text-slate-400">Servers</div>
+                  <div className="font-semibold">
+                    {rdpLicense?.activeServers ?? 0} / {rdpLicense?.serverLimit ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+                  <div className="text-slate-400">Valid until</div>
+                  <div className="font-semibold">
+                    {rdpLicense?.expiresAt ? new Date(rdpLicense.expiresAt).toLocaleDateString() : "-"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+                  <div className="text-slate-400">License key</div>
+                  <code className="text-slate-300">{rdpLicense?.maskedKey ?? "-"}</code>
+                </div>
               </div>
 
               {serverManagerInfo && !serverManagerInfo.downloadAllowed && serverManagerInfo.downloadBlockedReason && (
@@ -1574,13 +1619,13 @@ export default function VoyagerAdminPortal() {
               </ol>
               <p className="text-xs text-slate-500">
                 The license period is checked online every few hours. The server keeps working offline for up to{" "}
-                {license.offlineGraceHours} hours. Each activated server uses one slot of your{" "}
-                {license.deviceLimit}-device quota.
+                {rdpLicense?.offlineGraceHours ?? 72} hours. Each activated server uses one slot of your RDP
+                license ({rdpLicense?.serverLimit ?? 0} servers). The RDP license is separate from the VPN license.
               </p>
 
               <div>
                 <h4 className="font-semibold text-xs uppercase text-slate-400 mb-2">
-                  Activated servers ({remoteActivations.filter((a) => !a.revoked).length} / {license.deviceLimit})
+                  Activated servers ({remoteActivations.filter((a) => !a.revoked).length} / {rdpLicense?.serverLimit ?? 0})
                 </h4>
                 {remoteActivations.length === 0 ? (
                   <div className="text-xs text-slate-500">No server has been activated yet.</div>
@@ -1668,8 +1713,28 @@ export default function VoyagerAdminPortal() {
               <div>
                 <h3 className="font-semibold text-base">Generate License Key for Customer</h3>
                 <p className="text-xs text-slate-400">
-                  Issue tracked license keys for customers installing Voyager on their servers and workstations.
+                  VPN and RDP are separate licenses. A customer who needs both gets two keys (generate the second one
+                  with the same email: it is added to their existing company).
                 </p>
+              </div>
+              <div className="flex gap-2 text-xs">
+                {[
+                  [0, "VPN License (Remote Access)"],
+                  [1, "RDP License (RemoteApp Server Manager)"],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setGenProduct(value as number)}
+                    className={`rounded-lg border px-3 py-2 font-semibold ${
+                      genProduct === value
+                        ? "border-sky-500 bg-sky-600/20 text-sky-300"
+                        : "border-slate-700 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
                 <input
@@ -1690,7 +1755,9 @@ export default function VoyagerAdminPortal() {
                 <select
                   value={genPlan}
                   onChange={(e) => setGenPlan(Number(e.target.value))}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  disabled={genProduct === 1}
+                  title={genProduct === 1 ? "Plans apply to VPN licenses only" : undefined}
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm disabled:opacity-40"
                 >
                   <option value={1}>Small Business</option>
                   <option value={2}>Business</option>
@@ -1703,7 +1770,8 @@ export default function VoyagerAdminPortal() {
                   max={5000}
                   value={genDeviceLimit}
                   onChange={(e) => setGenDeviceLimit(Number(e.target.value))}
-                  placeholder="Device Limit"
+                  placeholder={genProduct === 1 ? "Max Servers" : "Device Limit"}
+                  title={genProduct === 1 ? "Max servers" : "Device limit"}
                   className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
                 />
                 <input
@@ -1736,7 +1804,8 @@ export default function VoyagerAdminPortal() {
                   />
                 )}
                 <span className="text-slate-500">
-                  Customer email becomes the login ID. Validity days = license period; device limit = max servers/devices.
+                  Customer email becomes the login ID. Validity days = license period;{" "}
+                  {genProduct === 1 ? "number = max RDP servers." : "number = max VPN devices."}
                 </span>
               </div>
               <button
@@ -1804,7 +1873,7 @@ export default function VoyagerAdminPortal() {
                     <tr>
                       <th className="p-3">License Key</th>
                       <th className="p-3">Customer</th>
-                      <th className="p-3">Plan / Quota</th>
+                      <th className="p-3">Product / Quota</th>
                       <th className="p-3">Status</th>
                       <th className="p-3 text-right">Actions</th>
                     </tr>
@@ -1818,7 +1887,11 @@ export default function VoyagerAdminPortal() {
                           <div className="text-slate-400">{lic.customerEmail}</div>
                         </td>
                         <td className="p-3">
-                          {LICENSE_PLAN_LABELS[lic.plan]} · {lic.deviceLimit} devices · {lic.durationDays}d
+                          <span className={lic.product === 1 ? "text-violet-300 font-semibold" : "text-sky-300 font-semibold"}>
+                            {LICENSE_PRODUCT_LABELS[lic.product ?? 0]}
+                          </span>{" "}
+                          · {lic.product === 1 ? `${lic.deviceLimit} servers` : `${LICENSE_PLAN_LABELS[lic.plan]} · ${lic.deviceLimit} devices`}{" "}
+                          · {lic.durationDays}d
                         </td>
                         <td className="p-3">{lic.status}</td>
                         <td className="p-3 text-right">

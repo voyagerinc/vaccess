@@ -15,32 +15,45 @@ namespace Voyager.ControlApi.Services;
 /// </summary>
 public sealed partial class RemoteAppLicenseService(
     VoyagerDbContext db,
-    LicenseService licenseService,
-    LicenseSigningService signer,
-    IOptions<VoyagerOptions> options)
+    LicenseSigningService signer)
 {
     private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
-    private readonly VoyagerOptions _options = options.Value;
 
     public sealed record Result<T>(int StatusCode, string? Error, string? Code, T? Value);
 
     [GeneratedRegex("^[A-Za-z0-9_-]{16,128}$")]
     private static partial Regex MachineIdPattern();
 
-    /// <summary>Whether the organization's license currently allows using the RemoteApp Server Manager.</summary>
-    public async Task<(bool Usable, string? Reason, LicenseEntity License)> CheckOrganizationAsync(Guid organizationId, CancellationToken ct = default)
+    public static string StatusOf(RemoteAppLicenseEntity lic)
     {
-        var lic = await licenseService.EnsureOrganizationLicenseAsync(organizationId, ct);
-        var status = licenseService.RefreshDynamicStatus(lic);
+        if (lic.Suspended) return "Suspended";
+        var now = DateTimeOffset.UtcNow;
+        if (now <= lic.ExpiresAt) return "Active";
+        return now <= lic.ExpiresAt.AddHours(lic.OfflineGraceHours) ? "GracePeriod" : "Expired";
+    }
 
-        if (status == LicenseStatus.Suspended)
-            return (false, "The license for this company has been suspended or revoked. Please contact Voyager.", lic);
-        if (status == LicenseStatus.Expired)
-            return (false, $"The license for this company expired on {lic.ExpiresAt:dd MMM yyyy}. Please contact Voyager to renew.", lic);
-        if (lic.Plan == LicensePlan.FreeTrial && !_options.RemoteAppAllowTrial)
-            return (false, "No purchased license is active for this company. Activate the license key from Voyager in the portal (Licensing).", lic);
+    /// <summary>Whether the organization's RDP license (separate from the VPN license) allows using the Server Manager.</summary>
+    public async Task<(bool Usable, string? Reason, RemoteAppLicenseEntity? License)> CheckOrganizationAsync(Guid organizationId, CancellationToken ct = default)
+    {
+        var lic = await db.RemoteAppLicenses.FirstOrDefaultAsync(l => l.OrganizationId == organizationId, ct);
+        if (lic is null)
+            return (false, "This company has no RDP license (RemoteApp Server Manager). Please contact Voyager, or activate your VOY-RDP key in the portal (Licensing).", null);
 
-        return (true, null, lic);
+        return StatusOf(lic) switch
+        {
+            "Suspended" => (false, "The RDP license for this company has been suspended or revoked. Please contact Voyager.", lic),
+            "Expired" => (false, $"The RDP license for this company expired on {lic.ExpiresAt:dd MMM yyyy}. Please contact Voyager to renew.", lic),
+            _ => (true, null, lic)
+        };
+    }
+
+    public async Task<RemoteAppLicenseDto> GetLicenseDtoAsync(Guid organizationId, CancellationToken ct = default)
+    {
+        var lic = await db.RemoteAppLicenses.AsNoTracking().FirstOrDefaultAsync(l => l.OrganizationId == organizationId, ct);
+        var active = await db.RemoteAppActivations.CountAsync(a => a.OrganizationId == organizationId && !a.Revoked, ct);
+        return lic is null
+            ? new RemoteAppLicenseDto(false, "None", 0, active, null, null, 0, null)
+            : new RemoteAppLicenseDto(true, StatusOf(lic), lic.ServerLimit, active, lic.StartsAt, lic.ExpiresAt, lic.OfflineGraceHours, lic.MaskedKey);
     }
 
     public async Task<Result<RemoteAppActivateResponse>> ActivateAsync(
@@ -62,7 +75,7 @@ public sealed partial class RemoteAppLicenseService(
             return new(403, "Only company administrators can activate the RemoteApp Server Manager.", "not_admin", null);
 
         // Pick the organization whose license is usable and runs the longest.
-        (Guid OrgId, LicenseEntity License)? chosen = null;
+        (Guid OrgId, RemoteAppLicenseEntity License)? chosen = null;
         string? firstReason = null;
         foreach (var orgId in adminOrgIds)
         {
@@ -72,8 +85,8 @@ public sealed partial class RemoteAppLicenseService(
                 firstReason ??= reason;
                 continue;
             }
-            if (chosen is null || lic.ExpiresAt > chosen.Value.License.ExpiresAt)
-                chosen = (orgId, lic);
+            if (chosen is null || lic!.ExpiresAt > chosen.Value.License.ExpiresAt)
+                chosen = (orgId, lic!);
         }
 
         if (chosen is null)
@@ -89,10 +102,10 @@ public sealed partial class RemoteAppLicenseService(
         {
             var activeServers = await db.RemoteAppActivations.CountAsync(
                 a => a.OrganizationId == organizationId && !a.Revoked, ct);
-            if (activeServers >= license.DeviceLimit)
+            if (activeServers >= license.ServerLimit)
             {
                 return new(403,
-                    $"Server limit reached ({activeServers}/{license.DeviceLimit}). Deactivate an unused server in the portal (Licensing > Activated servers) or contact Voyager.",
+                    $"Server limit reached ({activeServers}/{license.ServerLimit}). Deactivate an unused server in the portal (Licensing > Activated servers) or contact Voyager.",
                     "server_limit", null);
             }
 
@@ -199,18 +212,20 @@ public sealed partial class RemoteAppLicenseService(
 
     private async Task<SignedLicenseDocument> BuildDocumentAsync(
         RemoteAppActivationEntity activation,
-        LicenseEntity license,
+        RemoteAppLicenseEntity? license,
         bool valid,
         string? reason,
         CancellationToken ct)
     {
         var org = await db.Organizations.AsNoTracking().FirstAsync(o => o.Id == activation.OrganizationId, ct);
         var now = DateTimeOffset.UtcNow;
+        valid = valid && license is not null;
 
         // How long the app may keep working without reaching the license server.
-        var offlineWindow = TimeSpan.FromHours(Math.Max(license.OfflineGraceHours, 1));
-        var hardStop = license.ExpiresAt.AddHours(license.OfflineGraceHours);
-        var validUntil = valid ? Min(now + offlineWindow, hardStop) : now;
+        var graceHours = license?.OfflineGraceHours ?? 0;
+        var expiresAt = license?.ExpiresAt ?? now;
+        var offlineWindow = TimeSpan.FromHours(Math.Max(graceHours, 1));
+        var validUntil = valid ? Min(now + offlineWindow, expiresAt.AddHours(graceHours)) : now;
 
         var payload = new
         {
@@ -221,14 +236,14 @@ public sealed partial class RemoteAppLicenseService(
             organizationName = org.Name,
             hostname = activation.Hostname,
             machine = activation.MachineIdHash,
-            plan = license.Plan.ToString(),
-            status = license.Status.ToString(),
+            plan = "RDP License",
+            status = license is null ? "None" : StatusOf(license),
             valid,
             reason,
-            maskedKey = license.MaskedKey,
-            serverLimit = license.DeviceLimit,
-            startsAt = license.StartsAt.ToUniversalTime(),
-            expiresAt = license.ExpiresAt.ToUniversalTime(),
+            maskedKey = license?.MaskedKey ?? "",
+            serverLimit = license?.ServerLimit ?? 0,
+            startsAt = (license?.StartsAt ?? now).ToUniversalTime(),
+            expiresAt = expiresAt.ToUniversalTime(),
             issuedAt = now,
             validUntil = validUntil.ToUniversalTime()
         };

@@ -85,14 +85,16 @@ public sealed class LicenseService(VoyagerDbContext db)
         string issuedByEmail,
         CancellationToken ct = default)
     {
-        var prefix = request.Plan switch
-        {
-            LicensePlan.SmallBusiness => "VOY-SB",
-            LicensePlan.Business => "VOY-BIZ",
-            LicensePlan.MspReseller => "VOY-MSP",
-            LicensePlan.SelfHosted => "VOY-SELF",
-            _ => "VOY-TRIAL"
-        };
+        var prefix = request.Product == LicenseProduct.RemoteAppRdp
+            ? "VOY-RDP"
+            : request.Plan switch
+            {
+                LicensePlan.SmallBusiness => "VOY-SB",
+                LicensePlan.Business => "VOY-BIZ",
+                LicensePlan.MspReseller => "VOY-MSP",
+                LicensePlan.SelfHosted => "VOY-SELF",
+                _ => "VOY-TRIAL"
+            };
 
         var seg1 = SecurityHelpers.GenerateSecureToken(3).ToUpperInvariant()[..4];
         var seg2 = SecurityHelpers.GenerateSecureToken(3).ToUpperInvariant()[..4];
@@ -111,7 +113,8 @@ public sealed class LicenseService(VoyagerDbContext db)
             OfflineGraceHours = Math.Clamp(request.OfflineGraceHours, 0, 720),
             AllowSelfHosted = request.AllowSelfHosted || request.Plan == LicensePlan.SelfHosted,
             TargetOrganizationId = request.TargetOrganizationId,
-            IssuedByEmail = issuedByEmail
+            IssuedByEmail = issuedByEmail,
+            Product = request.Product
         };
 
         db.IssuedLicenses.Add(entity);
@@ -131,7 +134,13 @@ public sealed class LicenseService(VoyagerDbContext db)
         if (entity is null) return false;
         entity.Revoked = true;
 
-        if (entity.RedeemedOrganizationId is Guid redeemedOrgId)
+        if (entity.RedeemedOrganizationId is Guid rdpOrgId && entity.Product == LicenseProduct.RemoteAppRdp)
+        {
+            var rdpLic = await db.RemoteAppLicenses.FirstOrDefaultAsync(l => l.OrganizationId == rdpOrgId, ct);
+            if (rdpLic is not null && rdpLic.LicenseKeyHash == entity.KeyHash)
+                rdpLic.Suspended = true;
+        }
+        else if (entity.RedeemedOrganizationId is Guid redeemedOrgId)
         {
             var orgLic = await db.Licenses.FirstOrDefaultAsync(l => l.OrganizationId == redeemedOrgId, ct);
             if (orgLic is not null && orgLic.LicenseKeyHash == entity.KeyHash)
@@ -170,6 +179,13 @@ public sealed class LicenseService(VoyagerDbContext db)
                 return (false, "This license key has already been activated by another organization.", null);
             if (issued.TargetOrganizationId.HasValue && issued.TargetOrganizationId.Value != organizationId)
                 return (false, "This license key is bound to a different organization.", null);
+
+            if (issued.Product == LicenseProduct.RemoteAppRdp)
+            {
+                await ApplyRemoteAppLicenseAsync(organizationId, issued, clean, keyHash, ct);
+                var vpn = await EnsureOrganizationLicenseAsync(organizationId, ct);
+                return (true, null, await ToDtoAsync(vpn, ct));
+            }
 
             plan = issued.Plan;
             limit = issued.DeviceLimit;
@@ -222,6 +238,38 @@ public sealed class LicenseService(VoyagerDbContext db)
         return (true, null, dto);
     }
 
+    /// <summary>Activates an RDP (RemoteApp) key on the organization - the VPN license is not touched.</summary>
+    private async Task ApplyRemoteAppLicenseAsync(
+        Guid organizationId,
+        IssuedLicenseEntity issued,
+        string cleanKey,
+        string keyHash,
+        CancellationToken ct)
+    {
+        var rdp = await db.RemoteAppLicenses.FirstOrDefaultAsync(l => l.OrganizationId == organizationId, ct);
+        if (rdp is null)
+        {
+            rdp = new RemoteAppLicenseEntity { OrganizationId = organizationId };
+            db.RemoteAppLicenses.Add(rdp);
+        }
+
+        // Re-activating the same key keeps its original period; a new key starts a new period.
+        if (rdp.LicenseKeyHash != keyHash)
+        {
+            rdp.StartsAt = DateTimeOffset.UtcNow;
+            rdp.ExpiresAt = DateTimeOffset.UtcNow.AddDays(issued.DurationDays);
+        }
+        rdp.ServerLimit = issued.DeviceLimit;
+        rdp.OfflineGraceHours = issued.OfflineGraceHours;
+        rdp.Suspended = false;
+        rdp.LicenseKeyHash = keyHash;
+        rdp.MaskedKey = cleanKey.Length > 8 ? $"{cleanKey[..8]}****{cleanKey[^4..]}" : "VOY-****";
+
+        issued.RedeemedOrganizationId = organizationId;
+        issued.RedeemedAt ??= DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+    }
+
     private static IssuedLicenseDto ToIssuedDto(IssuedLicenseEntity e)
     {
         var status = e.Revoked
@@ -243,7 +291,8 @@ public sealed class LicenseService(VoyagerDbContext db)
             status,
             e.IssuedByEmail,
             e.IssuedAt,
-            e.RedeemedAt);
+            e.RedeemedAt,
+            Product: e.Product);
     }
 
     public async Task<LicenseDto> ToDtoAsync(LicenseEntity license, CancellationToken ct = default)

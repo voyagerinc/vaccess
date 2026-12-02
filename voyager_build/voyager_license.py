@@ -440,7 +440,7 @@ def show_license_info(parent, manager, on_change):
     p = st.payload
     rows = [('Status', 'Valid' if st.ok else 'NOT VALID'),
             ('Company', p.get('organizationName', '-')),
-            ('Plan', p.get('plan', '-')),
+            ('License', p.get('plan', 'RDP License')),
             ('License key', p.get('maskedKey', '-')),
             ('Valid from', fmt_date(parse_time(p['startsAt'])) if p.get('startsAt') else '-'),
             ('Valid until', fmt_date(st.expires) + (f'  ({st.days_left} days left)' if st.days_left is not None else '') if st.expires else '-'),

@@ -80,7 +80,9 @@ public sealed class LicensesController(
 
         await auditService.LogAuditAsync(
             User.GetOrgId(), User.GetEmail(), "LicenseGenerated", "IssuedLicense", issued.Id.ToString(),
-            "Success", HttpContext.GetClientIp(), $"Generated {issued.Plan} key for {issued.CustomerName} ({issued.DeviceLimit} devices, {issued.DurationDays} days).", ct);
+            "Success", HttpContext.GetClientIp(), (issued.Product == LicenseProduct.RemoteAppRdp
+                ? $"Generated RDP key for {issued.CustomerName} ({issued.DeviceLimit} servers, {issued.DurationDays} days)."
+                : $"Generated VPN {issued.Plan} key for {issued.CustomerName} ({issued.DeviceLimit} devices, {issued.DurationDays} days)."), ct);
 
         if (!request.CreateCompanyAccount) return Ok(issued);
 
@@ -104,7 +106,7 @@ public sealed class LicensesController(
             {
                 Name = request.CustomerName.Trim(),
                 Status = "Active",
-                Plan = request.Plan,
+                Plan = request.Product == LicenseProduct.RemoteAppRdp ? LicensePlan.FreeTrial : request.Plan,
                 SubnetThirdOctet = await ipAllocator.AllocateOrgThirdOctetAsync(ct),
                 NextHostOctet = 10
             };
@@ -142,7 +144,7 @@ public sealed class LicensesController(
 
         await auditService.LogAuditAsync(
             companyOrgId, User.GetEmail(), "LicenseActivated", "License", issued.Id.ToString(),
-            "Success", HttpContext.GetClientIp(), $"Vendor activated {issued.Plan} license for the company.", ct);
+            "Success", HttpContext.GetClientIp(), $"Vendor activated {(issued.Product == LicenseProduct.RemoteAppRdp ? "RDP" : "VPN " + issued.Plan)} license for the company.", ct);
 
         var refreshed = (await licenseService.ListIssuedLicensesAsync(ct)).First(l => l.Id == issued.Id);
         return Ok(refreshed with { InitialAdminPassword = initialPassword, AccountNote = note });

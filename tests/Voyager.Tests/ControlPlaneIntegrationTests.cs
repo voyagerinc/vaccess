@@ -284,14 +284,16 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
             (await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form)).EnsureSuccessStatusCode();
         }
 
-        // Vendor creates a 2-server, 30-day license and the company admin account in one step
+        // Vendor creates a 2-server, 30-day RDP license and the company admin account in one step
         var adminEmail = $"admin_{Guid.NewGuid():N}@company.test";
         var gen = await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
             "Sharma Traders", adminEmail, LicensePlan.SmallBusiness, 2, 30, 72, false, null,
-            CreateCompanyAccount: true));
+            CreateCompanyAccount: true, Product: LicenseProduct.RemoteAppRdp));
         gen.EnsureSuccessStatusCode();
         var issued = await gen.Content.ReadFromJsonAsync<IssuedLicenseDto>();
         Assert.Equal("Redeemed", issued!.Status);
+        Assert.StartsWith("VOY-RDP-", issued.LicenseKey);
+        Assert.Equal(LicenseProduct.RemoteAppRdp, issued.Product);
         Assert.False(string.IsNullOrWhiteSpace(issued.InitialAdminPassword));
         var password = issued.InitialAdminPassword!;
 
@@ -300,6 +302,14 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         var login = await (await company.PostAsJsonAsync("/api/auth/login",
             new LoginRequest(adminEmail, password, null))).Content.ReadFromJsonAsync<AuthResponse>();
         company.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
+
+        // RDP and VPN licenses are separate: the VPN license is untouched (trial), the RDP license is active
+        var vpnLic = await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current");
+        Assert.Equal(LicensePlan.FreeTrial, vpnLic!.Plan);
+        var rdpLic = await company.GetFromJsonAsync<RemoteAppLicenseDto>("/api/remoteapp/license");
+        Assert.True(rdpLic!.HasLicense);
+        Assert.Equal("Active", rdpLic.Status);
+        Assert.Equal(2, rdpLic.ServerLimit);
 
         var companyCaps = await company.GetFromJsonAsync<LicenseCapabilitiesDto>("/api/licenses/capabilities");
         Assert.False(companyCaps!.IsPlatformAdmin);
@@ -313,6 +323,20 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         var dl = await company.GetAsync("/api/downloads/remoteapp-server-manager");
         dl.EnsureSuccessStatusCode();
         Assert.Equal("MZ-fake-exe-payload", await dl.Content.ReadAsStringAsync());
+
+        // A company with only a VPN license cannot download the RDP software
+        var vpnEmail = $"vpn_{Guid.NewGuid():N}@company.test";
+        var vpnIssued = await (await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "VPN Only Co", vpnEmail, LicensePlan.Business, 50, 365, 72, false, null, CreateCompanyAccount: true)))
+            .Content.ReadFromJsonAsync<IssuedLicenseDto>();
+        Assert.StartsWith("VOY-BIZ-", vpnIssued!.LicenseKey);
+        var vpnCompany = factory.CreateClient();
+        var vpnLogin = await (await vpnCompany.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(vpnEmail, vpnIssued.InitialAdminPassword!, null))).Content.ReadFromJsonAsync<AuthResponse>();
+        vpnCompany.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", vpnLogin!.AccessToken);
+        Assert.Equal(LicensePlan.Business, (await vpnCompany.GetFromJsonAsync<LicenseDto>("/api/licenses/current"))!.Plan);
+        Assert.False((await vpnCompany.GetFromJsonAsync<RemoteAppLicenseDto>("/api/remoteapp/license"))!.HasLicense);
+        Assert.Equal(HttpStatusCode.Forbidden, (await vpnCompany.GetAsync("/api/downloads/remoteapp-server-manager")).StatusCode);
 
         // A self-registered trial company cannot download it
         var trial = factory.CreateClient();
@@ -369,12 +393,14 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         using (var doc = JsonDocument.Parse(Convert.FromBase64String(afterRevoke!.License.Payload)))
             Assert.False(doc.RootElement.GetProperty("valid").GetBoolean());
 
-        // Vendor revokes the license key -> activation and download are refused
+        // Vendor revokes the RDP key -> activation and download are refused, VPN license unaffected
         (await vendor.PostAsync($"/api/licenses/issued/{issued.Id}/revoke", null)).EnsureSuccessStatusCode();
         var reAct = await server.PostAsJsonAsync("/api/remoteapp/activate",
             new RemoteAppActivateRequest(adminEmail, password, null, machineA, "RDS-01", "1.1.0"));
         Assert.Equal(HttpStatusCode.Forbidden, reAct.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await company.GetAsync("/api/downloads/remoteapp-server-manager")).StatusCode);
+        Assert.Equal("Suspended", (await company.GetFromJsonAsync<RemoteAppLicenseDto>("/api/remoteapp/license"))!.Status);
+        Assert.NotEqual(LicenseStatus.Suspended, (await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current"))!.Status);
     }
 
     private static bool VerifyLicenseSignature(LicensePublicKeyDto key, SignedLicenseDocument doc)

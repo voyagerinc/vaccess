@@ -289,7 +289,8 @@ public sealed record GenerateLicenseRequest(
     bool AllowSelfHosted = false,
     Guid? TargetOrganizationId = null,
     bool CreateCompanyAccount = false,
-    string? AdminPassword = null
+    string? AdminPassword = null,
+    LicenseProduct Product = LicenseProduct.RemoteAccessVpn
 );
 
 public sealed record IssuedLicenseDto(
@@ -309,7 +310,20 @@ public sealed record IssuedLicenseDto(
     DateTimeOffset IssuedAt,
     DateTimeOffset? RedeemedAt,
     string? InitialAdminPassword = null,
-    string? AccountNote = null
+    string? AccountNote = null,
+    LicenseProduct Product = LicenseProduct.RemoteAccessVpn
+);
+
+/// <summary>The organization's RDP (RemoteApp Server Manager) license - separate from the VPN license.</summary>
+public sealed record RemoteAppLicenseDto(
+    bool HasLicense,
+    string Status,
+    int ServerLimit,
+    int ActiveServers,
+    DateTimeOffset? StartsAt,
+    DateTimeOffset? ExpiresAt,
+    int OfflineGraceHours,
+    string? MaskedKey
 );
 
 public sealed record LicenseCapabilitiesDto(bool IsPlatformAdmin);
