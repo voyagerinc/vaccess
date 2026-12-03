@@ -7,6 +7,9 @@ namespace Voyager.ControlApi.Services;
 
 public sealed class AccessEvaluationService(VoyagerDbContext db)
 {
+    /// <summary>Policy tag that matches every device of the organization.</summary>
+    public const string AllDevicesTag = "*";
+
     public async Task<(bool Allowed, string? Reason)> EvaluateRdpAccessAsync(
         Guid organizationId,
         Guid userId,
@@ -49,8 +52,8 @@ public sealed class AccessEvaluationService(VoyagerDbContext db)
             var allowedTags = JsonSerializer.Deserialize<List<string>>(policy.AllowedTagsJson) ?? [];
 
             bool deviceMatches = allowedDevices.Contains(targetDevice.Id);
-            bool tagMatches = allowedTags.Count > 0 && targetTags.Any(t =>
-                allowedTags.Contains(t, StringComparer.OrdinalIgnoreCase));
+            bool tagMatches = allowedTags.Contains(AllDevicesTag) || (allowedTags.Count > 0 && targetTags.Any(t =>
+                allowedTags.Contains(t, StringComparer.OrdinalIgnoreCase)));
 
             if (deviceMatches || tagMatches)
                 return (true, null);

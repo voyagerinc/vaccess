@@ -71,7 +71,7 @@ public sealed class OrganizationsController(
                              join u in db.Users on m.UserId equals u.Id
                              where m.OrganizationId == orgId
                              orderby m.JoinedAt
-                             select new MemberDto(u.Id, u.Email, u.FullName, m.Role, u.MfaEnabled, m.Status, m.JoinedAt))
+                             select new MemberDto(u.Id, u.Email, u.FullName, m.Role, u.MfaEnabled, m.Status, m.JoinedAt, null, false))
             .ToListAsync(ct);
 
         return Ok(members);
@@ -86,11 +86,16 @@ public sealed class OrganizationsController(
         var orgId = User.GetOrgId();
         var normEmail = request.Email.Trim().ToUpperInvariant();
         var user = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
+        var existingAccount = user is not null;
+        string? initialPassword = null;
 
         if (user is null)
         {
-            var initialPassword = string.IsNullOrWhiteSpace(request.TemporaryPassword)
-                ? "VoyagerTemp!2026"
+            if (!string.IsNullOrWhiteSpace(request.TemporaryPassword) && request.TemporaryPassword.Length < 8)
+                return BadRequest(new { error = "Password must be at least 8 characters." });
+
+            initialPassword = string.IsNullOrWhiteSpace(request.TemporaryPassword)
+                ? $"Voy-{SecurityHelpers.GenerateSecureToken(9)}"
                 : request.TemporaryPassword;
 
             user = new UserEntity
@@ -116,13 +121,38 @@ public sealed class OrganizationsController(
             Status = "Active"
         };
         db.Memberships.Add(membership);
+
+        if (request.GrantAllServers)
+        {
+            const string allServersPolicy = "All servers";
+            var policy = await db.AccessPolicies.FirstOrDefaultAsync(
+                p => p.OrganizationId == orgId && p.Name == allServersPolicy, ct);
+            if (policy is null)
+            {
+                policy = new AccessPolicyEntity
+                {
+                    OrganizationId = orgId,
+                    Name = allServersPolicy,
+                    Description = "Users in this policy can connect to every server of the company.",
+                    AllowedTagsJson = System.Text.Json.JsonSerializer.Serialize(new[] { AccessEvaluationService.AllDevicesTag }),
+                    AllowRdp = true
+                };
+                db.AccessPolicies.Add(policy);
+            }
+            var users = System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(policy.AllowedUserIdsJson) ?? [];
+            if (!users.Contains(user.Id)) users.Add(user.Id);
+            policy.AllowedUserIdsJson = System.Text.Json.JsonSerializer.Serialize(users);
+        }
+
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAuditAsync(
             orgId, User.GetEmail(), "MemberAdded", "User", user.Id.ToString(),
-            "Success", HttpContext.GetClientIp(), $"Added {user.Email} with role {request.Role}.", ct);
+            "Success", HttpContext.GetClientIp(),
+            $"Added {user.Email} with role {request.Role}{(request.GrantAllServers ? " (access to all servers)" : "")}.", ct);
 
-        return Ok(new MemberDto(user.Id, user.Email, user.FullName, membership.Role, user.MfaEnabled, membership.Status, membership.JoinedAt));
+        return Ok(new MemberDto(user.Id, user.Email, user.FullName, membership.Role, user.MfaEnabled, membership.Status,
+            membership.JoinedAt, initialPassword, existingAccount));
     }
 
     [HttpPatch("current/members/{targetUserId:guid}")]

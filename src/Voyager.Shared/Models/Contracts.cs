@@ -68,7 +68,14 @@ public sealed record OrganizationMembershipDto(
 
 public sealed record CreateOrganizationRequest(string Name);
 
-public sealed record InviteMemberRequest(string Email, string FullName, OrganizationRole Role, string? TemporaryPassword = null);
+public sealed record InviteMemberRequest(
+    string Email,
+    string FullName,
+    OrganizationRole Role,
+    string? TemporaryPassword = null,
+    // Adds the user to the company's "All servers" access policy so they can connect right away.
+    bool GrantAllServers = false
+);
 
 public sealed record UpdateMemberRoleRequest(OrganizationRole Role, string Status);
 
@@ -79,7 +86,10 @@ public sealed record MemberDto(
     OrganizationRole Role,
     bool MfaEnabled,
     string Status,
-    DateTimeOffset JoinedAt
+    DateTimeOffset JoinedAt,
+    // Set only when the account was created by this request: shown once to the admin.
+    string? InitialPassword = null,
+    bool ExistingAccount = false
 );
 
 public sealed record CreateEnrollmentTokenRequest(

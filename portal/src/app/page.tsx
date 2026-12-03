@@ -113,6 +113,9 @@ export default function VoyagerAdminPortal() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState(3);
+  const [invitePassword, setInvitePassword] = useState("");
+  const [inviteAllServers, setInviteAllServers] = useState(true);
+  const [lastAddedUser, setLastAddedUser] = useState<{ email: string; password: string | null; existing: boolean } | null>(null);
 
   const [policyName, setPolicyName] = useState("");
   const [policyUserId, setPolicyUserId] = useState("");
@@ -470,7 +473,7 @@ export default function VoyagerAdminPortal() {
     e.preventDefault();
     setError(null);
     try {
-      await apiRequest(
+      const added = await apiRequest<MemberDto>(
         "/api/organizations/current/members",
         {
           method: "POST",
@@ -478,13 +481,21 @@ export default function VoyagerAdminPortal() {
             email: inviteEmail,
             fullName: inviteName,
             role: inviteRole,
+            temporaryPassword: invitePassword || null,
+            grantAllServers: inviteAllServers,
           }),
         },
         token
       );
+      setLastAddedUser({
+        email: added.email,
+        password: added.initialPassword ?? null,
+        existing: !!added.existingAccount,
+      });
       setInviteEmail("");
       setInviteName("");
-      setNotice("Member added to organization.");
+      setInvitePassword("");
+      setNotice("User added. Give them the login details below.");
       await loadDashboardData();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to invite member");
@@ -1119,7 +1130,8 @@ export default function VoyagerAdminPortal() {
                     </a>
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Double-click <code>Voyager.Desktop.exe</code>, sign in, and click <strong>Connect via RDP</strong>.
+                    Double-click <code>Voyager.Desktop.exe</code>, sign in with the login ID &amp; password you create under{" "}
+                    <strong>Users</strong>, and click <strong>Connect via RDP</strong>.
                   </div>
                 </div>
               </div>
@@ -1371,13 +1383,84 @@ export default function VoyagerAdminPortal() {
                   ))}
                 </select>
               </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Password</label>
+                <input
+                  type="text"
+                  value={invitePassword}
+                  onChange={(e) => setInvitePassword(e.target.value)}
+                  placeholder="blank = auto-generate"
+                  minLength={8}
+                  autoComplete="new-password"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-300 pb-2">
+                <input
+                  type="checkbox"
+                  checked={inviteAllServers}
+                  onChange={(e) => setInviteAllServers(e.target.checked)}
+                />
+                Can connect to all servers
+              </label>
               <button
                 type="submit"
                 className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white"
               >
-                Add Member
+                Add User
               </button>
+              <p className="basis-full text-[11px] text-slate-500">
+                Users sign in to the <strong>VPN Client App</strong> on their PC with this email and password. Without
+                &quot;all servers&quot;, grant access per server under <strong>Policies</strong>.
+              </p>
             </form>
+
+            {lastAddedUser && (
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 text-sm space-y-2">
+                <div className="font-semibold text-emerald-300">Client login details</div>
+                <div className="text-xs">
+                  Login ID: <code className="text-slate-100">{lastAddedUser.email}</code>
+                </div>
+                {lastAddedUser.existing ? (
+                  <div className="text-xs text-slate-400">
+                    This person already had a Voyager account and signs in with their existing password.
+                  </div>
+                ) : (
+                  <div className="text-xs">
+                    Password (shown once): <code className="text-slate-100">{lastAddedUser.password}</code>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-3 text-xs pt-1">
+                  {!lastAddedUser.existing && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigator.clipboard.writeText(
+                          `Voyager VPN login\nDownload the client: ${getApiBase()}/api/downloads/Voyager.Desktop.exe\n` +
+                            `Login ID: ${lastAddedUser.email}\nPassword: ${lastAddedUser.password}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    >
+                      <Copy className="w-3 h-3" /> Copy login details
+                    </button>
+                  )}
+                  <a
+                    href={`${getApiBase()}/api/downloads/Voyager.Desktop.exe`}
+                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                  >
+                    <Download className="w-3 h-3" /> VPN Client App (.exe)
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setLastAddedUser(null)}
+                    className="text-slate-500 hover:text-slate-300"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
               <table className="w-full text-left text-xs">

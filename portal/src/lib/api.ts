@@ -121,6 +121,8 @@ export interface MemberDto {
   mfaEnabled: boolean;
   status: string;
   joinedAt: string;
+  initialPassword?: string | null;
+  existingAccount?: boolean;
 }
 
 export interface AccessPolicyDto {

@@ -152,6 +152,26 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         var allowedConn = await (await staffClient.PostAsJsonAsync("/api/coordination/connect",
             new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
         Assert.True(allowedConn!.Authorized);
+        Assert.Equal("StaffPass!2026", member.InitialPassword); // password the admin chose, echoed once
+
+        // 6b. Admin adds a user with an auto-generated password and access to all servers:
+        // the user signs in on the client app and can connect immediately (no manual policy).
+        var autoEmail = $"auto_{Guid.NewGuid():N}@acme.test";
+        var autoMember = await (await client.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(autoEmail, "Auto User", OrganizationRole.StandardUser, null, GrantAllServers: true)))
+            .Content.ReadFromJsonAsync<MemberDto>();
+        Assert.False(autoMember!.ExistingAccount);
+        Assert.StartsWith("Voy-", autoMember.InitialPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(autoEmail, "VoyagerTemp!2026"))).StatusCode);
+
+        var autoClient = factory.CreateClient();
+        var autoAuth = await (await autoClient.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(autoEmail, autoMember.InitialPassword!))).Content.ReadFromJsonAsync<AuthResponse>();
+        autoClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", autoAuth!.AccessToken);
+        var autoConn = await (await autoClient.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.Empty, srvEnrolled.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.True(autoConn!.Authorized);
 
         // 7. Revoke device -> connection denied & heartbeat reports Revoked
         var revokeResp = await client.PostAsync($"/api/devices/{srvEnrolled.DeviceId}/revoke", null);
