@@ -42,13 +42,16 @@ public partial class MainWindow : Window
     private List<DeviceDto> _cachedDevices = [];
     private AgentStatusSnapshot? _agentStatus;
     private string? _availableDesktopUpdateUrl;
+    private AgentReleaseDto? _availableUpdate;
     private bool _allowClose;
     private bool _suppressOrgSelection;
-    private const string CurrentClientVersion = "1.0.0";
+    /// <summary>Set at build time from VoyagerClientVersion (Directory.Build.props).</summary>
+    private static readonly string CurrentClientVersion = Voyager.Shared.VoyagerVersion.Current;
 
     public MainWindow()
     {
         InitializeComponent();
+        Title = $"Voyager Remote Access v{CurrentClientVersion}";
 
         _desktopSettings = LocalRelayBridge.LoadSettings();
         ApiUrlBox.Text = _desktopSettings.ControlApiUrl;
@@ -215,11 +218,13 @@ public partial class MainWindow : Window
         var manifest = await _api.GetAgentManifestAsync();
         if (manifest is null) return;
 
-        if (!string.Equals(manifest.Version, CurrentClientVersion, StringComparison.OrdinalIgnoreCase) &&
+        if (Voyager.Shared.VoyagerVersion.IsNewer(manifest.Version, CurrentClientVersion) &&
             !string.IsNullOrWhiteSpace(manifest.DesktopDownloadUrl))
         {
+            _availableUpdate = manifest;
             _availableDesktopUpdateUrl = manifest.DesktopDownloadUrl;
-            UpdateClientButton.Content = $"Update v{manifest.Version}";
+            UpdateClientButton.Content = $"Update v{CurrentClientVersion} → v{manifest.Version}";
+            UpdateClientButton.ToolTip = manifest.ReleaseNotes;
             UpdateClientButton.Visibility = Visibility.Visible;
         }
         else
@@ -228,14 +233,40 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateClientButton_Click(object sender, RoutedEventArgs e)
+    private async void UpdateClientButton_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_availableDesktopUpdateUrl)) return;
-        Process.Start(new ProcessStartInfo
+        if (_availableUpdate is null || string.IsNullOrWhiteSpace(_availableDesktopUpdateUrl)) return;
+        var notes = string.IsNullOrWhiteSpace(_availableUpdate.ReleaseNotes) ? "" : $"\n\n{_availableUpdate.ReleaseNotes}";
+        if (MessageBox.Show($"Update Voyager from v{CurrentClientVersion} to v{_availableUpdate.Version}?{notes}\n\n" +
+                            "The app closes, updates and starts again. Active connections are closed.",
+                "Voyager update", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            return;
+
+        UpdateClientButton.IsEnabled = false;
+        try
         {
-            FileName = _availableDesktopUpdateUrl,
-            UseShellExecute = true
-        });
+            var (result, message) = await ClientSelfUpdater.PrepareAsync(_availableUpdate,
+                new Progress<string>(t => UpdateClientButton.Content = t));
+            if (result == ClientSelfUpdater.Result.Scheduled)
+            {
+                ShowBanner(message, false);
+                ForceCloseFromTray();
+                System.Windows.Application.Current.Shutdown();
+                return;
+            }
+
+            MessageBox.Show($"{message}\n\nThe new version opens in your browser - run it to update.", "Voyager update");
+            Process.Start(new ProcessStartInfo { FileName = _availableDesktopUpdateUrl, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Update failed: {ex.Message}", "Voyager update", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateClientButton.IsEnabled = true;
+            UpdateClientButton.Content = $"Update v{CurrentClientVersion} → v{_availableUpdate?.Version}";
+        }
     }
 
     private void DeviceFilter_Changed(object sender, EventArgs e) => ApplyDeviceFilter();

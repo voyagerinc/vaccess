@@ -668,21 +668,19 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(
             $"/api/organizations/current/members/{member.UserId}/reset-password", new AdminPasswordResetRequest("set", "short"))).StatusCode);
 
-        // ... but not users of another company, nor accounts shared with another company
+        // ... but not users of another company; and one email = one company (another company can't add this login)
         var (otherEmail, otherPassword) = await NewCompany("Other Reset Co");
         var other = await SignIn(otherEmail, otherPassword);
         Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync(
             $"/api/organizations/current/members/{member.UserId}/reset-password", new AdminPasswordResetRequest())).StatusCode);
-        (await other.PostAsJsonAsync("/api/organizations/current/members",
-            new InviteMemberRequest(userEmail, "Client PC", OrganizationRole.StandardUser))).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(
-            $"/api/organizations/current/members/{member.UserId}/reset-password", new AdminPasswordResetRequest())).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(userEmail, "Client PC", OrganizationRole.StandardUser))).StatusCode);
 
         // 3) Vendor (sysadmin): only platform admins; search by company; email link or set password
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/admin/users?q=reset")).StatusCode);
-        var found = await vendor.GetFromJsonAsync<List<AdminUserDto>>("/api/admin/users?q=Other Reset Co");
+        var found = await vendor.GetFromJsonAsync<List<AdminUserDto>>("/api/admin/users?q=Reset Co");
         var target = found!.Single(u => u.Id == member.UserId);
-        Assert.Equal(2, target.Organizations.Count);
+        Assert.Equal("Reset Co", target.Organizations.Single().OrganizationName);
 
         var before = factory.Email.To(userEmail).Count;
         var emailed = await (await vendor.PostAsJsonAsync($"/api/admin/users/{member.UserId}/reset-password",
@@ -705,6 +703,74 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         (await user.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest("VendorSet!2026", "Mine!2026xyz")))
             .EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.OK, await LoginStatus(userEmail, "Mine!2026xyz"));
+    }
+
+    [Fact]
+    public async Task Vendor_DeletesWholeCustomer_AndEmailBecomesReusable()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+        var adminEmail = $"del_{Guid.NewGuid():N}@company.test";
+        var issued = await (await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "Delete Co", adminEmail, LicensePlan.Business, 5, 30, 72, false, null,
+            CreateCompanyAccount: true, AlsoIssueRdp: true, RdpServerLimit: 2, RdpDurationDays: 30)))
+            .Content.ReadFromJsonAsync<IssuedLicenseDto>();
+        var adminPassword = issued!.InitialAdminPassword!;
+
+        var admin = factory.CreateClient();
+        var auth = await (await admin.PostAsJsonAsync("/api/auth/login", new LoginRequest(adminEmail, adminPassword, null)))
+            .Content.ReadFromJsonAsync<AuthResponse>();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.AccessToken);
+        var staffEmail = $"delstaff_{Guid.NewGuid():N}@company.test";
+        var staff = await (await admin.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(staffEmail, "Staff", OrganizationRole.StandardUser, GrantAllServers: true))).Content.ReadFromJsonAsync<MemberDto>();
+        (await admin.PostAsJsonAsync("/api/support/tickets", new SupportTicketCreateRequest("Help", "Please help"))).EnsureSuccessStatusCode();
+
+        var server = factory.CreateClient();
+        var machine = new string('e', 64);
+        var act = await (await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, adminPassword, null, machine, "RDS-DEL", "1.2.0")))
+            .Content.ReadFromJsonAsync<RemoteAppActivateResponse>();
+
+        // List: only for the vendor; Voyager's own company is marked and protected
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/admin/customers")).StatusCode);
+        var customers = await vendor.GetFromJsonAsync<List<AdminCustomerDto>>("/api/admin/customers");
+        var co = customers!.Single(c => c.Admins.Any(a => a.Email == adminEmail));
+        Assert.Equal("Delete Co", co.Name);
+        Assert.Equal(2, co.UserCount);
+        Assert.Equal(1, co.RdpServerCount);
+        Assert.False(co.IsVendor);
+        var vendorOrg = customers!.Single(c => c.Admins.Any(a => a.Email == VoyagerApiFactory.PlatformAdminEmail));
+        Assert.True(vendorOrg.IsVendor);
+
+        async Task<HttpResponseMessage> Delete(Guid id, string confirm, HttpClient? as_ = null) =>
+            await (as_ ?? vendor).SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/admin/customers/{id}")
+                { Content = JsonContent.Create(new DeleteCustomerRequest(confirm)) });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Delete(co.Id, "Delete Co", admin)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Delete(co.Id, "delete co")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Delete(vendorOrg.Id, vendorOrg.Name)).StatusCode);
+        var del = await Delete(co.Id, "Delete Co");
+        del.EnsureSuccessStatusCode();
+        Assert.Contains("2 login(s)", (await del.Content.ReadFromJsonAsync<DeleteCustomerResult>())!.Message);
+
+        // Everything is gone: logins, keys, RDP server activation, the company itself
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(adminEmail, adminPassword, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().PostAsJsonAsync("/api/auth/login",
+            new LoginRequest(staffEmail, staff!.InitialPassword!, null))).StatusCode);
+        Assert.False((await server.PostAsJsonAsync("/api/remoteapp/validate",
+            new RemoteAppValidateRequest(act!.ActivationId, act.ActivationSecret, machine, "1.2.0"))).IsSuccessStatusCode);
+        var keys = await vendor.GetFromJsonAsync<List<IssuedLicenseDto>>("/api/licenses/issued");
+        Assert.DoesNotContain(keys!, k => k.CustomerEmail == adminEmail);
+        Assert.DoesNotContain((await vendor.GetFromJsonAsync<List<AdminCustomerDto>>("/api/admin/customers"))!, c => c.Id == co.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await Delete(co.Id, "Delete Co")).StatusCode);
+
+        // The email is free again: a new customer can be created with it
+        var again = await (await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "Delete Co 2", adminEmail, LicensePlan.Business, 2, 30, 72, false, null, CreateCompanyAccount: true)))
+            .Content.ReadFromJsonAsync<IssuedLicenseDto>();
+        Assert.NotNull(again!.InitialAdminPassword);
     }
 
     private static bool VerifyLicenseSignature(LicensePublicKeyDto key, SignedLicenseDocument doc)
@@ -792,26 +858,70 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
             new PublishAgentReleaseRequest("9.9.9", "nope", AutoUpdateEnabled: false));
         Assert.Equal(HttpStatusCode.Forbidden, customerPub.StatusCode);
 
-        // Publish v1.0.1 release from License/Control Server (vendor platform admin)
+        // Versions are maintained: only a higher version than the current release can be published
         var vendor = factory.CreateClient();
         await SignInAsPlatformAdminAsync(vendor);
+        var current = await vendor.GetFromJsonAsync<AgentReleaseDto>("/api/system/agent-manifest");
+        var cur = Version.Parse(current!.Version);
+        var next = $"{cur.Major}.{cur.Minor}.{cur.Build + 1}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await vendor.PostAsJsonAsync("/api/system/agent-release",
+            new PublishAgentReleaseRequest("0.9.0", "older", AutoUpdateEnabled: false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await vendor.PostAsJsonAsync("/api/system/agent-release",
+            new PublishAgentReleaseRequest("not-a-version", "x", AutoUpdateEnabled: false))).StatusCode);
         var pubResp = await vendor.PostAsJsonAsync("/api/system/agent-release",
-            new PublishAgentReleaseRequest("1.0.1", "Relay performance & security patch", AutoUpdateEnabled: false));
+            new PublishAgentReleaseRequest(next, "Relay performance & security patch", AutoUpdateEnabled: false));
         pubResp.EnsureSuccessStatusCode();
         var manifest = await pubResp.Content.ReadFromJsonAsync<AgentReleaseDto>();
-        Assert.Equal("1.0.1", manifest!.Version);
+        Assert.Equal(next, manifest!.Version);
+        Assert.Equal(HttpStatusCode.BadRequest, (await vendor.PostAsJsonAsync("/api/system/agent-release",
+            new PublishAgentReleaseRequest(next, "same again", AutoUpdateEnabled: false))).StatusCode);
+        var history = await vendor.GetFromJsonAsync<List<AgentReleaseHistoryDto>>("/api/system/agent-releases");
+        Assert.True(history![0].IsCurrent);
+        Assert.Equal(next, history[0].Version);
+        Assert.Contains(history, h => h.Version == current.Version && !h.IsCurrent);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/system/agent-releases")).StatusCode);
 
-        // Request update for this device
-        var reqResp = await client.PostAsync($"/api/devices/{enrolled!.DeviceId}/request-update", null);
-        reqResp.EnsureSuccessStatusCode();
+        // No update without a request (auto-update off)
+        async Task<DeviceHeartbeatResponse?> Beat(Guid id, string secret, string version) =>
+            await (await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+                id, secret, version, "Windows Server 2022", null, null, null, ConnectionType.None, null)))
+                .Content.ReadFromJsonAsync<DeviceHeartbeatResponse>();
+        Assert.Null((await Beat(enrolled!.DeviceId, enrolled.DeviceSecret, "1.0.0"))!.PendingUpdate);
 
-        // Next heartbeat delivers PendingUpdate
-        var hb = await (await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
-            enrolled.DeviceId, enrolled.DeviceSecret, "1.0.0", "Windows Server 2022",
-            null, null, null, ConnectionType.None, null)))
-            .Content.ReadFromJsonAsync<DeviceHeartbeatResponse>();
+        // Customer admin requests the update -> next heartbeat delivers it (unmodified package so the SHA-256 matches)
+        (await client.PostAsync($"/api/devices/{enrolled.DeviceId}/request-update", null)).EnsureSuccessStatusCode();
+        var hb = await Beat(enrolled.DeviceId, enrolled.DeviceSecret, "1.0.0");
         Assert.NotNull(hb?.PendingUpdate);
-        Assert.Equal("1.0.1", hb!.PendingUpdate!.Version);
-        Assert.Contains("/api/downloads/server-setup.zip", hb.PendingUpdate.PackageUrl);
+        Assert.Equal(next, hb!.PendingUpdate!.Version);
+        Assert.Contains("/api/downloads/agent-update.zip", hb.PendingUpdate.PackageUrl);
+        // ... but is not re-sent on every heartbeat while the agent updates (no restart loop)
+        Assert.Null((await Beat(enrolled.DeviceId, enrolled.DeviceSecret, "1.0.0"))!.PendingUpdate);
+        // After updating, the device reports the new version: nothing more to do, and a new request is refused
+        Assert.Null((await Beat(enrolled.DeviceId, enrolled.DeviceSecret, next))!.PendingUpdate);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/devices/{enrolled.DeviceId}/request-update", null)).StatusCode);
+
+        // Vendor fleet view across customers + update all outdated
+        var keys2 = WireGuardKeyPair.Generate();
+        var old = await (await client.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "REL-HOST-02", "Old Host", "Windows Server 2019", "1.0.0", "HW-REL-02", keys2.PublicKeyBase64, tok.Token)))
+            .Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/system/fleet-versions")).StatusCode);
+        var fleet = await vendor.GetFromJsonAsync<FleetVersionsDto>("/api/system/fleet-versions");
+        Assert.Equal(next, fleet!.ReleasedVersion);
+        var relCorp = fleet.Customers.Single(c => c.OrganizationName == "Rel Corp");
+        Assert.Equal(2, relCorp.Devices);
+        Assert.Equal(1, relCorp.Outdated);
+        Assert.Equal(1, relCorp.Versions[next]);
+        var queued = await (await vendor.PostAsJsonAsync("/api/system/fleet-update", new FleetUpdateRequest(relCorp.OrganizationId)))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, queued.GetProperty("queuedCount").GetInt32());
+        Assert.Equal(next, (await Beat(old!.DeviceId, old.DeviceSecret, "1.0.0"))!.PendingUpdate!.Version);
+
+        // Auto-update switch on the current release (no new version needed), then off again
+        var settings = await (await vendor.PostAsJsonAsync("/api/system/agent-release/settings", new AgentReleaseSettingsRequest(true)))
+            .Content.ReadFromJsonAsync<AgentReleaseDto>();
+        Assert.True(settings!.AutoUpdateEnabled);
+        Assert.Equal(next, settings.Version);
+        (await vendor.PostAsJsonAsync("/api/system/agent-release/settings", new AgentReleaseSettingsRequest(false))).EnsureSuccessStatusCode();
     }
 }

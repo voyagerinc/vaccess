@@ -36,4 +36,24 @@ public sealed class PlatformAdminService(VoyagerDbContext db, IOptions<VoyagerOp
 
         return vendorOrgId == user.GetOrgId() && user.GetOrgRole() == OrganizationRole.Owner;
     }
+
+    /// <summary>The vendor's own organizations (any member is a configured platform admin, or the oldest organization)
+    /// - these can never be deleted as "customers".</summary>
+    public async Task<bool> IsVendorOrganizationAsync(Guid organizationId, CancellationToken ct = default)
+    {
+        var oldest = await db.Organizations.OrderBy(o => o.CreatedAt).Select(o => (Guid?)o.Id).FirstOrDefaultAsync(ct);
+        if (oldest == organizationId) return true;
+
+        var configured = _options.PlatformAdminEmails
+            .Append(_options.BootstrapAdminEmail ?? string.Empty)
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Select(e => e.Trim().ToUpperInvariant())
+            .ToList();
+        if (configured.Count == 0) return false;
+
+        return await (from m in db.Memberships
+                      join u in db.Users on m.UserId equals u.Id
+                      where m.OrganizationId == organizationId && configured.Contains(u.NormalizedEmail)
+                      select m.Id).AnyAsync(ct);
+    }
 }

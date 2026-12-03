@@ -45,6 +45,8 @@ import {
   LICENSE_PRODUCT_LABELS,
   SUPPORT_ACTION_LABELS,
   SupportTicketDto,
+  AdminCustomerDto,
+  isNewerVersion,
   hasVpnLicense,
   downloadAuthenticated,
   uploadAuthenticated,
@@ -63,6 +65,8 @@ import {
   readResetLink,
 } from "./PasswordTools";
 import { VendorGuide } from "./VendorGuide";
+import { CustomersPanel, DeleteCustomerDialog } from "./CustomerAdmin";
+import { ReleaseManager } from "./ReleaseManager";
 
 type TabKey =
   | "overview"
@@ -96,6 +100,10 @@ export default function VoyagerAdminPortal() {
   const [resetEmailEnabled, setResetEmailEnabled] = useState(false);
   const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
+  // Vendor: customer companies (Licensing), password reset of a customer login, delete a customer
+  const [customers, setCustomers] = useState<AdminCustomerDto[]>([]);
+  const [vendorResetTarget, setVendorResetTarget] = useState<ResetTarget | null>(null);
+  const [deleteCustomerTarget, setDeleteCustomerTarget] = useState<AdminCustomerDto | null>(null);
 
   // Data state
   const [devices, setDevices] = useState<DeviceDto[]>([]);
@@ -122,9 +130,6 @@ export default function VoyagerAdminPortal() {
   } | null>(null);
   const [deployPolling, setDeployPolling] = useState(false);
   const [agentManifest, setAgentManifest] = useState<AgentReleaseDto | null>(null);
-  const [relVersion, setRelVersion] = useState("1.0.0");
-  const [relNotes, setRelNotes] = useState("");
-  const [relAutoUpdate, setRelAutoUpdate] = useState(false);
 
   // Action forms
   const [newTokenLabel, setNewTokenLabel] = useState("Windows Server Onboarding");
@@ -241,8 +246,14 @@ export default function VoyagerAdminPortal() {
         } catch {
           setIssuedLicenses([]);
         }
+        try {
+          setCustomers(await apiRequest<AdminCustomerDto[]>("/api/admin/customers", {}, token));
+        } catch {
+          setCustomers([]);
+        }
       } else {
         setIssuedLicenses([]);
+        setCustomers([]);
       }
 
       try {
@@ -292,9 +303,6 @@ export default function VoyagerAdminPortal() {
       try {
         const man = await apiRequest<AgentReleaseDto>("/api/system/agent-manifest", {}, token);
         setAgentManifest(man);
-        setRelVersion(man.version);
-        setRelNotes(man.releaseNotes);
-        setRelAutoUpdate(man.autoUpdateEnabled);
       } catch {
         setAgentManifest(null);
       }
@@ -369,30 +377,6 @@ export default function VoyagerAdminPortal() {
       setDeployPolling(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to trigger server action");
-    }
-  }
-
-  async function handlePublishRelease(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    try {
-      const updated = await apiRequest<AgentReleaseDto>(
-        "/api/system/agent-release",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            version: relVersion,
-            releaseNotes: relNotes,
-            autoUpdateEnabled: relAutoUpdate,
-          }),
-        },
-        token
-      );
-      setAgentManifest(updated);
-      setNotice(`Published Client/Agent release v${updated.version}.`);
-      await loadDashboardData();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to publish release");
     }
   }
 
@@ -1079,7 +1063,13 @@ export default function VoyagerAdminPortal() {
             <KeyRound className="w-3.5 h-3.5" /> Change password
           </button>
           <button
-            onClick={() => setAuth(null)}
+            onClick={() => {
+              setIsPlatformAdmin(false);
+              setTab("overview");
+              setError(null);
+              setNotice(null);
+              setAuth(null);
+            }}
             className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded"
           >
             <LogOut className="w-3.5 h-3.5" /> Sign Out
@@ -1135,6 +1125,28 @@ export default function VoyagerAdminPortal() {
               setPassword("");
               setLoginNotice(message);
               setAuth(null);
+            }}
+          />
+        )}
+        {vendorResetTarget && (
+          <ResetPasswordDialog
+            target={vendorResetTarget}
+            endpoint={`/api/admin/users/${vendorResetTarget.userId}/reset-password`}
+            token={token}
+            emailEnabled={resetEmailEnabled}
+            allowDisableMfa
+            onClose={() => setVendorResetTarget(null)}
+          />
+        )}
+        {deleteCustomerTarget && (
+          <DeleteCustomerDialog
+            customer={deleteCustomerTarget}
+            token={token}
+            onClose={() => setDeleteCustomerTarget(null)}
+            onDeleted={(message) => {
+              setDeleteCustomerTarget(null);
+              setNotice(message);
+              loadDashboardData();
             }}
           />
         )}
@@ -1396,6 +1408,28 @@ export default function VoyagerAdminPortal() {
               />
             </div>
 
+            {(() => {
+              const outdated = agentManifest
+                ? devices.filter((d) => d.status !== 4 && isNewerVersion(agentManifest.version, d.agentVersion)).length
+                : 0;
+              return canManageUsers && outdated > 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs">
+                  <span className="text-amber-200">
+                    {outdated} server agent(s) can be updated to v{agentManifest!.version}
+                    {agentManifest!.releaseNotes ? ` - ${agentManifest!.releaseNotes.replace(/\.+$/, "")}` : ""}.
+                  </span>
+                  <button
+                    onClick={async () => {
+                      await handlePushFleetUpdate();
+                      loadDashboardData();
+                    }}
+                    className="rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 font-semibold text-white"
+                  >
+                    Update all outdated
+                  </button>
+                </div>
+              ) : null;
+            })()}
             <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-950 text-slate-400 uppercase">
@@ -1426,7 +1460,7 @@ export default function VoyagerAdminPortal() {
                       <td className="p-3">{CONNECTION_TYPE_LABELS[d.connectionType]}</td>
                       <td className="p-3 text-slate-400">
                         {d.osVersion} · v{d.agentVersion}
-                        {agentManifest && d.agentVersion !== agentManifest.version && d.status !== 4 && (
+                        {agentManifest && isNewerVersion(agentManifest.version, d.agentVersion) && d.status !== 4 && (
                           <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
                             Update v{agentManifest.version}
                           </span>
@@ -1436,7 +1470,7 @@ export default function VoyagerAdminPortal() {
                         className="p-3 text-right space-x-2"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {agentManifest && d.agentVersion !== agentManifest.version && d.status !== 4 && (
+                        {agentManifest && isNewerVersion(agentManifest.version, d.agentVersion) && d.status !== 4 && (
                           <button
                             onClick={() => handlePushDeviceUpdate(d.id)}
                             className="rounded bg-sky-600 px-2.5 py-1 text-white"
@@ -2333,6 +2367,14 @@ export default function VoyagerAdminPortal() {
             </form>
             )}
 
+            {isPlatformAdmin && (
+              <CustomersPanel
+                customers={customers}
+                onReset={(a) => setVendorResetTarget({ userId: a.userId, email: a.email, fullName: a.fullName })}
+                onDelete={setDeleteCustomerTarget}
+              />
+            )}
+
             {isPlatformAdmin && issuedLicenses.length > 0 && (
               <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
                 <table className="w-full text-left text-xs">
@@ -2362,14 +2404,49 @@ export default function VoyagerAdminPortal() {
                         </td>
                         <td className="p-3">{lic.status}</td>
                         <td className="p-3 text-right">
-                          {lic.status !== "Revoked" && (
-                            <button
-                              onClick={() => handleRevokeIssuedLicense(lic.id)}
-                              className="rounded bg-red-600/70 px-2.5 py-1 text-white"
-                            >
-                              Revoke
-                            </button>
-                          )}
+                          {(() => {
+                            const orgId = lic.redeemedOrganizationId ?? lic.targetOrganizationId;
+                            const customer =
+                              customers.find((c) => c.id === orgId) ??
+                              customers.find((c) =>
+                                c.admins.some((a) => a.email.toLowerCase() === lic.customerEmail.toLowerCase())
+                              );
+                            const login =
+                              customer?.admins.find((a) => a.email.toLowerCase() === lic.customerEmail.toLowerCase()) ??
+                              customer?.admins[0];
+                            return (
+                              <div className="flex flex-wrap justify-end gap-1.5">
+                                {login && (
+                                  <button
+                                    onClick={() =>
+                                      setVendorResetTarget({ userId: login.userId, email: login.email, fullName: login.fullName })
+                                    }
+                                    className="rounded border border-slate-700 px-2.5 py-1 text-sky-300 hover:bg-slate-800"
+                                    title={`Reset the password of ${login.email}`}
+                                  >
+                                    Reset password
+                                  </button>
+                                )}
+                                {lic.status !== "Revoked" && (
+                                  <button
+                                    onClick={() => handleRevokeIssuedLicense(lic.id)}
+                                    className="rounded bg-red-600/70 px-2.5 py-1 text-white"
+                                  >
+                                    Revoke
+                                  </button>
+                                )}
+                                {customer && !customer.isVendor && (
+                                  <button
+                                    onClick={() => setDeleteCustomerTarget(customer)}
+                                    className="rounded bg-red-800 px-2.5 py-1 text-white"
+                                    title={`Delete ${customer.name} with all its users, licenses and devices`}
+                                  >
+                                    Delete customer
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ))}
@@ -2686,83 +2763,15 @@ export default function VoyagerAdminPortal() {
             )}
 
             {isPlatformAdmin && (
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">
-                    Client &amp; Server Agent Update Manager (License Server)
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Publish client/agent updates from the License Server and push them to connected Windows servers &amp; laptops.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handlePushFleetUpdate}
-                  className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white"
-                >
-                  Push Update to All Outdated Devices
-                </button>
-              </div>
-
-              {agentManifest && (
-                <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs space-y-1">
-                  <div>
-                    Active Target Version: <code className="text-sky-300 font-bold">v{agentManifest.version}</code>{" "}
-                    · Auto-Update: <span className={agentManifest.autoUpdateEnabled ? "text-emerald-400" : "text-slate-400"}>{agentManifest.autoUpdateEnabled ? "Enabled" : "Manual Push"}</span>
-                  </div>
-                  <div className="text-slate-400 break-all">
-                    Package SHA-256: <code>{agentManifest.sha256 || "Available after Docker build"}</code>
-                  </div>
-                  <div className="text-slate-400">
-                    Fleet Versions:{" "}
-                    {Object.entries(health.agentVersionDistribution)
-                      .map(([v, c]) => `v${v} (${c})`)
-                      .join(", ") || "None"}
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handlePublishRelease} className="space-y-3 text-xs">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-slate-400 mb-1">Target Client / Agent Version</label>
-                    <input
-                      value={relVersion}
-                      onChange={(e) => setRelVersion(e.target.value)}
-                      placeholder="1.0.1"
-                      className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono"
-                      required
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="block text-slate-400 mb-1">Release Notes</label>
-                    <input
-                      value={relNotes}
-                      onChange={(e) => setRelNotes(e.target.value)}
-                      placeholder="Security & connectivity improvements"
-                      className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={relAutoUpdate}
-                      onChange={(e) => setRelAutoUpdate(e.target.checked)}
-                    />
-                    Auto-update connected Windows Server Agents to this version on heartbeat
-                  </label>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    Publish Client/Agent Release
-                  </button>
-                </div>
-              </form>
-            </div>
+              <ReleaseManager
+                token={token}
+                manifest={agentManifest}
+                onChanged={(msg) => {
+                  setNotice(msg);
+                  loadDashboardData();
+                }}
+                onError={setError}
+              />
             )}
           </div>
         )}

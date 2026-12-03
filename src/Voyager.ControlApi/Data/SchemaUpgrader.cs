@@ -123,6 +123,8 @@ public static class SchemaUpgrader
 
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateRequested" boolean NOT NULL DEFAULT false;
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "TargetVersion" text NULL;
+                ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateOfferedVersion" text NULL;
+                ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateOfferedAt" timestamp with time zone NULL;
                 """, ct);
         }
         else if (db.Database.IsSqlite())
@@ -204,6 +206,8 @@ public static class SchemaUpgrader
 
             await EnsureSqliteColumnAsync(db, "Devices", "UpdateRequested", "INTEGER NOT NULL DEFAULT 0", ct);
             await EnsureSqliteColumnAsync(db, "Devices", "TargetVersion", "TEXT NULL", ct);
+            await EnsureSqliteColumnAsync(db, "Devices", "UpdateOfferedVersion", "TEXT NULL", ct);
+            await EnsureSqliteColumnAsync(db, "Devices", "UpdateOfferedAt", "INTEGER NULL", ct);
         }
     }
 

@@ -19,8 +19,8 @@ public sealed class AgentUpdater(
 
     public async Task TryApplyUpdateAsync(AgentUpdateInstruction update, string currentVersion, CancellationToken ct)
     {
-        if (string.Equals(update.Version, currentVersion, StringComparison.OrdinalIgnoreCase))
-            return;
+        if (!Voyager.Shared.VoyagerVersion.IsNewer(update.Version, currentVersion))
+            return; // never reinstall the same version or downgrade
 
         if (Interlocked.CompareExchange(ref _updating, 1, 0) != 0)
             return;

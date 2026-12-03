@@ -308,18 +308,20 @@ public sealed class DevicesController(
         var release = await releaseService.GetOrCreateCurrentAsync(ct);
         AgentUpdateInstruction? pendingUpdate = null;
 
-        if (device.Status != DeviceStatus.Revoked &&
-            !string.Equals(device.AgentVersion, release.Version, StringComparison.OrdinalIgnoreCase) &&
-            (device.UpdateRequested || release.AutoUpdateEnabled))
+        var offerAt = DateTimeOffset.UtcNow;
+        if (AgentReleaseService.ShouldOffer(device, release, offerAt))
         {
             var baseUrl = $"{Request.Scheme}://{Request.Host}".TrimEnd('/');
             var dto = await releaseService.ToDtoAsync(release, baseUrl, ct);
             pendingUpdate = new AgentUpdateInstruction(dto.Version, dto.PackageUrl, dto.Sha256, dto.ReleaseNotes);
-            if (device.UpdateRequested)
-            {
-                device.UpdateRequested = false;
-                await db.SaveChangesAsync(ct);
-            }
+            device.UpdateOfferedVersion = release.Version;
+            device.UpdateOfferedAt = offerAt;
+            await db.SaveChangesAsync(ct);
+        }
+        else if (device.UpdateRequested && !Voyager.Shared.VoyagerVersion.IsNewer(release.Version, device.AgentVersion))
+        {
+            device.UpdateRequested = false; // the device reached the released version
+            await db.SaveChangesAsync(ct);
         }
 
         return Ok(new DeviceHeartbeatResponse(
@@ -499,8 +501,11 @@ public sealed class DevicesController(
             return BadRequest(new { error = "Cannot update a revoked device." });
 
         var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        if (!Voyager.Shared.VoyagerVersion.IsNewer(release.Version, device.AgentVersion))
+            return BadRequest(new { error = $"'{device.Hostname}' already runs v{device.AgentVersion} (released: v{release.Version})." });
         device.UpdateRequested = true;
         device.TargetVersion = release.Version;
+        device.UpdateOfferedAt = null; // an admin request is delivered at the next heartbeat
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAuditAsync(
@@ -518,16 +523,17 @@ public sealed class DevicesController(
         var orgId = User.GetOrgId();
         var release = await releaseService.GetOrCreateCurrentAsync(ct);
 
-        var outdated = await db.Devices
-            .Where(d => d.OrganizationId == orgId
-                        && d.Status != DeviceStatus.Revoked
-                        && d.AgentVersion != release.Version)
-            .ToListAsync(ct);
+        var outdated = (await db.Devices
+                .Where(d => d.OrganizationId == orgId && d.Status != DeviceStatus.Revoked)
+                .ToListAsync(ct))
+            .Where(d => Voyager.Shared.VoyagerVersion.IsNewer(release.Version, d.AgentVersion))
+            .ToList();
 
         foreach (var d in outdated)
         {
             d.UpdateRequested = true;
             d.TargetVersion = release.Version;
+            d.UpdateOfferedAt = null;
         }
         await db.SaveChangesAsync(ct);
 

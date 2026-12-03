@@ -137,6 +137,17 @@ public sealed class DownloadsController(
         return File(ms, "application/zip", "VoyagerServerSetup.zip");
     }
 
+    /// <summary>Unmodified server agent package used by agent self-updates (its SHA-256 is in the release manifest).</summary>
+    [HttpGet("agent-update.zip")]
+    [AllowAnonymous]
+    public IActionResult DownloadAgentUpdate()
+    {
+        var path = Path.Combine(env.ContentRootPath, "downloads", AgentReleaseService.ServerPackageFile);
+        if (!System.IO.File.Exists(path))
+            return NotFound(new { error = "The server agent package is not built on this server. Deploy via Docker (deploy/Dockerfile.api)." });
+        return PhysicalFile(path, "application/zip", $"VoyagerRemoteAccess-{Voyager.Shared.VoyagerVersion.Current}.zip");
+    }
+
     /// <summary>
     /// Direct download of the standalone Windows Laptop / Remote Client executable.
     /// </summary>

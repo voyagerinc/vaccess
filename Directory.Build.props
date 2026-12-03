@@ -5,6 +5,9 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Authors>Voyager Remote Access</Authors>
     <Product>Voyager Remote Access</Product>
-    <Version>1.0.0</Version>
+    <!-- Version of the Voyager VPN server agent, client app, API and relay. Raise it for every release:
+         the license server only offers updates to a higher version, and every binary reports this number. -->
+    <VoyagerClientVersion>1.1.0</VoyagerClientVersion>
+    <Version>$(VoyagerClientVersion)</Version>
   </PropertyGroup>
 </Project>

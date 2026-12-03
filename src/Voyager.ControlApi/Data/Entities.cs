@@ -76,6 +76,9 @@ public sealed class DeviceEntity
     public string TagsJson { get; set; } = "[]";
     public bool UpdateRequested { get; set; }
     public string? TargetVersion { get; set; }
+    /// <summary>Last update version offered to this device and when (prevents re-offering every heartbeat after a failed update).</summary>
+    public string? UpdateOfferedVersion { get; set; }
+    public DateTimeOffset? UpdateOfferedAt { get; set; }
 }
 
 public sealed class DeviceIdentityEntity

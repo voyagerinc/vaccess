@@ -127,6 +127,12 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
           Renewal works the same way. To stop a license, click <strong>Revoke</strong> beside that key in the issued list. Only
           that product stops.
         </Note>
+        <Note>
+          Each email can belong to one company only. A customer admin can&apos;t add a login that another company already
+          uses. To remove a customer completely, use <strong>Licensing → Customers → Delete customer</strong> and type the
+          company name. This deletes all its logins, keys, devices and RDP servers, and frees the emails for reuse. It
+          can&apos;t be undone.
+        </Note>
       </Section>
 
       <Section n={2} title="RDP Server Manager: publish builds and updates" go="licensing" goLabel="Publish a build" onGo={onNavigate}>
@@ -154,7 +160,28 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
         <Note>Use a higher version number than the installed one, or servers won&apos;t offer the update.</Note>
       </Section>
 
-      <Section n={3} title="Customer issues: support tickets and suggested fixes" go="support" goLabel="Open Support" onGo={onNavigate}>
+      <Section n={3} title="VPN server agent & client app: versions and updates" go="system" goLabel="Open System" onGo={onNavigate}>
+        <Steps>
+          <li>
+            Raise <code className="text-sky-300">VoyagerClientVersion</code> in{" "}
+            <code className="text-sky-300">Directory.Build.props</code> and push to GitHub.
+          </li>
+          <li>
+            <strong>System &amp; Relays → Pull from GitHub &amp; Restart Services</strong>. The new version appears as{" "}
+            <strong>Built on this server</strong>.
+          </li>
+          <li>
+            Click <strong>Release vX to customers</strong>. Then turn on <strong>Automatic updates</strong>, or click{" "}
+            <strong>Update all outdated</strong> (or <strong>Update</strong> for one customer).
+          </li>
+          <li>
+            Client apps show an <strong>Update</strong> button and replace themselves after the checksum check.
+          </li>
+        </Steps>
+        <Note>Versions only go up. The release history and each customer&apos;s installed versions are listed on the same card.</Note>
+      </Section>
+
+      <Section n={4} title="Customer issues: support tickets and suggested fixes" go="support" goLabel="Open Support" onGo={onNavigate}>
         <Steps>
           <li>
             Customer servers open tickets from the Server Manager with diagnostics attached (no passwords). Company admins can
@@ -172,15 +199,17 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
         </Steps>
       </Section>
 
-      <Section n={4} title="Password help for customers" go="users" goLabel="Customer accounts" onGo={onNavigate}>
+      <Section n={5} title="Password help for customers" go="users" goLabel="Customer accounts" onGo={onNavigate}>
         <Steps>
           <li>
             Users can click <strong>Forgot password?</strong> on the sign-in page to get a reset link by email (needs SMTP, see
-            step 5).
+            step 6).
           </li>
           <li>
-            For any customer login, open <strong>Users &amp; RBAC → Customer accounts</strong>, search by email, name or
-            company, and click <strong>Reset password</strong>. Set a new password (shown once) or email a reset link. You can
+            For a customer&apos;s admin login, click <strong>Reset password</strong> in <strong>Licensing → Customers</strong>{" "}
+            (or beside the license key). For any other customer login, open{" "}
+            <strong>Users &amp; RBAC → Customer accounts</strong>, search by email, name or company, and click{" "}
+            <strong>Reset password</strong>. Set a new password (shown once) or email a reset link. You can
             also turn off two-factor sign-in when a user lost their phone.
           </li>
           <li>
@@ -190,7 +219,7 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
         <Note>Every reset signs the user out everywhere and is recorded in Audit &amp; Logs.</Note>
       </Section>
 
-      <Section n={5} title="One-time cloud server setup" go="system" goLabel="Open System" onGo={onNavigate}>
+      <Section n={6} title="One-time cloud server setup" go="system" goLabel="Open System" onGo={onNavigate}>
         <p className="text-xs text-slate-400">
           In <code className="text-sky-300">deploy/.env</code> on the cloud server. The admin password is re-applied on every
           restart, so this also fixes a forgotten sysadmin password.
@@ -219,7 +248,7 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
         </Steps>
       </Section>
 
-      <Section n={6} title="Common customer messages and fixes" onGo={onNavigate}>
+      <Section n={7} title="Common customer messages and fixes" onGo={onNavigate}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="text-slate-400 uppercase">

@@ -146,7 +146,33 @@ generated on first use and kept in the database (`PlatformSecrets`).
 - **Voyager sysadmin**: **Users & RBAC > Customer accounts** searches every customer's users by email, name or company and
   resets the password (set or email link, optionally turning off two-factor sign-in for a lost phone).
 - **Change password** in the portal sidebar, for the signed-in user.
+- **Licensing > Customers** (sysadmin) lists every customer company with its admin login. **Reset password** works there and
+  beside each issued key. **Delete customer** asks you to type the company name, then removes the company with all its
+  logins, license keys, devices, RDP server activations, policies, tickets and logs. The emails become free to reuse.
+  Voyager's own company can't be deleted.
+- **One email = one company**: a login email belongs to one customer only. Adding a user whose email another company
+  already uses is refused. The same customer keeps one email for both VPN and RDP.
 - Every reset signs the user out everywhere and is written to the audit log.
+
+## Versions & updates: VPN server agent and client app (from the license server)
+
+One version number covers the VPN server agent (Windows service) and the client app: `VoyagerClientVersion` in
+`Directory.Build.props`. Both programs report it, and the license server keeps a release history.
+
+1. Raise `VoyagerClientVersion` (for example `1.1.0` -> `1.2.0`) and push to GitHub.
+2. Portal **System & Relays -> Pull from GitHub & Restart Services**. The server rebuilds the packages; the release card
+   shows **Built on this server: v1.2.0**.
+3. **Release v1.2.0 to customers** (with notes). Versions only go up: you can't release an older or equal version, or a
+   version that isn't the one built on the server.
+4. Server agents update in either of two ways:
+   - Turn on **Automatic updates**, and every server agent installs the release at its next check-in. The package
+     checksum is verified, and the update is rolled back if the service doesn't start.
+   - Or push it yourself with **Update** per customer or **Update all outdated**. Customer admins also see a
+     "server agent(s) can be updated" banner under **Devices**.
+5. Client apps show **Update vX -> vY** and replace themselves after the checksum check. If the install folder isn't
+   writable, the download opens in the browser instead.
+
+The **Customers' versions** table shows which versions each customer runs.
 
 ## Windows Service Installation & Upgrade
 

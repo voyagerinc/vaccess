@@ -20,7 +20,8 @@ public sealed class AgentWorkerService(
     private string? _lastError;
     private int _consecutiveFailures;
 
-    public const string AgentVersion = "1.0.0";
+    /// <summary>Set at build time from VoyagerClientVersion (Directory.Build.props).</summary>
+    public static readonly string AgentVersion = Voyager.Shared.VoyagerVersion.Current;
 
     public AgentStatusSnapshot GetSnapshot()
     {
@@ -176,7 +177,7 @@ public sealed class AgentWorkerService(
             }
 
             if (hb.PendingUpdate is not null &&
-                !string.Equals(hb.PendingUpdate.Version, AgentVersion, StringComparison.OrdinalIgnoreCase))
+                Voyager.Shared.VoyagerVersion.IsNewer(hb.PendingUpdate.Version, AgentVersion))
             {
                 AddLog($"License/Control server pushed Agent update v{hb.PendingUpdate.Version}; starting verified download...");
                 _ = Task.Run(() => updater.TryApplyUpdateAsync(hb.PendingUpdate, AgentVersion, CancellationToken.None), CancellationToken.None);

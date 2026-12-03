@@ -113,6 +113,9 @@ public sealed class OrganizationsController(
 
         if (await db.Memberships.AnyAsync(m => m.OrganizationId == orgId && m.UserId == user.Id, ct))
             return Conflict(new { error = "User is already a member of this organization." });
+        // One email = one company: a login that belongs to another company cannot be added here.
+        if (existingAccount && await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.OrganizationId != orgId, ct))
+            return Conflict(new { error = "This email is already used as a login by another company. Each email can belong to one company only - use a different email." });
 
         var membership = new MembershipEntity
         {

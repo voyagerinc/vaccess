@@ -169,7 +169,10 @@ public sealed record AgentReleaseDto(
     string? Sha256,
     bool AutoUpdateEnabled,
     DateTimeOffset UpdatedAtUtc,
-    string UpdatedByEmail
+    string UpdatedByEmail,
+    string? DesktopSha256 = null,
+    /// <summary>Version of the server/client packages built on this license server (null when no package is built).</summary>
+    string? BuiltVersion = null
 );
 
 public sealed record PublishAgentReleaseRequest(
@@ -611,3 +614,20 @@ public sealed record AdminPasswordResetResult(string? TemporaryPassword, bool Em
 public sealed record AdminUserOrgDto(Guid OrganizationId, string OrganizationName, OrganizationRole Role);
 public sealed record AdminUserDto(Guid Id, string Email, string FullName, string Status, bool MfaEnabled,
     DateTimeOffset CreatedAt, List<AdminUserOrgDto> Organizations);
+
+// ---- Vendor: customer companies
+public sealed record AdminCustomerLoginDto(Guid UserId, string Email, string FullName, OrganizationRole Role);
+public sealed record AdminCustomerDto(Guid Id, string Name, string Status, DateTimeOffset CreatedAt, int UserCount,
+    int DeviceCount, int RdpServerCount, List<AdminCustomerLoginDto> Admins, bool IsVendor);
+public sealed record DeleteCustomerRequest(string ConfirmName);
+public sealed record DeleteCustomerResult(string Message);
+
+// ---- VPN server agent / client app releases (vendor)
+public sealed record AgentReleaseHistoryDto(string Version, string ReleaseNotes, bool AutoUpdateEnabled,
+    DateTimeOffset ReleasedAt, string ReleasedByEmail, bool IsCurrent);
+public sealed record AgentReleaseSettingsRequest(bool AutoUpdateEnabled, string? ReleaseNotes = null);
+public sealed record FleetCustomerVersionsDto(Guid OrganizationId, string OrganizationName, int Devices, int Outdated,
+    Dictionary<string, int> Versions);
+public sealed record FleetVersionsDto(string? ReleasedVersion, string? BuiltVersion, bool AutoUpdateEnabled, int Devices,
+    int Outdated, int UpdatesQueued, Dictionary<string, int> Versions, List<FleetCustomerVersionsDto> Customers);
+public sealed record FleetUpdateRequest(Guid? OrganizationId = null);

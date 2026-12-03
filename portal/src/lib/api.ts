@@ -269,6 +269,50 @@ export interface AgentReleaseDto {
   autoUpdateEnabled: boolean;
   updatedAtUtc: string;
   updatedByEmail: string;
+  desktopSha256?: string | null;
+  /** Version of the packages built on the license server (null when none are built). */
+  builtVersion?: string | null;
+}
+
+export interface AgentReleaseHistoryDto {
+  version: string;
+  releaseNotes: string;
+  autoUpdateEnabled: boolean;
+  releasedAt: string;
+  releasedByEmail: string;
+  isCurrent: boolean;
+}
+
+export interface FleetVersionsDto {
+  releasedVersion?: string | null;
+  builtVersion?: string | null;
+  autoUpdateEnabled: boolean;
+  devices: number;
+  outdated: number;
+  updatesQueued: number;
+  versions: Record<string, number>;
+  customers: {
+    organizationId: string;
+    organizationName: string;
+    devices: number;
+    outdated: number;
+    versions: Record<string, number>;
+  }[];
+}
+
+function parseVersion(v?: string | null): number[] | null {
+  const m = (v ?? "").trim().replace(/^v/i, "").match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  return m ? [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)] : null;
+}
+
+/** Same rule as the API: true when candidate is a higher version than installed (unknown installed = older). */
+export function isNewerVersion(candidate?: string | null, installed?: string | null): boolean {
+  const c = parseVersion(candidate);
+  if (!c) return false;
+  const i = parseVersion(installed);
+  if (!i) return true;
+  for (let k = 0; k < 3; k++) if (c[k] !== i[k]) return c[k] > i[k];
+  return false;
 }
 
 async function errorMessage(res: Response): Promise<string> {
@@ -330,11 +374,11 @@ export async function apiRequest<T>(
 
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
+    const txt = await res.text().catch(() => "");
     try {
-      const body = await res.json();
+      const body = JSON.parse(txt);
       if (body?.error) message = body.error;
     } catch {
-      const txt = await res.text();
       if (txt) message = txt;
     }
     throw new Error(message);
@@ -391,4 +435,16 @@ export interface AdminPasswordResetResult {
   temporaryPassword?: string | null;
   emailSent: boolean;
   message: string;
+}
+
+export interface AdminCustomerDto {
+  id: string;
+  name: string;
+  status: string;
+  createdAt: string;
+  userCount: number;
+  deviceCount: number;
+  rdpServerCount: number;
+  admins: { userId: string; email: string; fullName: string; role: number }[];
+  isVendor: boolean;
 }

@@ -75,40 +75,132 @@ public sealed class SystemController(
         return Ok(await releaseService.ToDtoAsync(release, baseUrl, ct));
     }
 
+    /// <summary>Releases a new version of the VPN server agent and client app to customers. The version must be higher
+    /// than the current release and, when packages are built on this server, equal to the built version.</summary>
     [HttpPost("agent-release")]
     [Authorize]
     public async Task<ActionResult<AgentReleaseDto>> PublishAgentRelease([FromBody] PublishAgentReleaseRequest request, CancellationToken ct)
     {
         if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
-        if (string.IsNullOrWhiteSpace(request.Version))
-            return BadRequest(new { error = "Release version is required (e.g. 1.0.1)." });
 
-        var release = await releaseService.GetOrCreateCurrentAsync(ct);
-        release.Version = request.Version.Trim();
-        release.ReleaseNotes = string.IsNullOrWhiteSpace(request.ReleaseNotes)
-            ? release.ReleaseNotes
-            : request.ReleaseNotes.Trim();
-        release.AutoUpdateEnabled = request.AutoUpdateEnabled;
-        if (!string.IsNullOrWhiteSpace(request.PackageUrl)) release.PackageUrl = request.PackageUrl.Trim();
-        if (!string.IsNullOrWhiteSpace(request.DesktopDownloadUrl)) release.DesktopDownloadUrl = request.DesktopDownloadUrl.Trim();
-        release.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        release.UpdatedByEmail = User.GetEmail();
+        var built = releaseService.BuiltVersion;
+        var requested = string.IsNullOrWhiteSpace(request.Version) ? built : request.Version;
+        if (!Voyager.Shared.VoyagerVersion.IsValid(requested))
+            return BadRequest(new { error = "Enter a version like 1.2.0." });
+        var version = Voyager.Shared.VoyagerVersion.Normalize(requested);
 
+        var current = await releaseService.GetOrCreateCurrentAsync(ct);
+        if (!Voyager.Shared.VoyagerVersion.IsNewer(version, current.Version))
+            return BadRequest(new { error = $"v{version} is not newer than the current release v{current.Version}. Versions must go up." });
+        if (built is not null && !string.Equals(version, built, StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new
+            {
+                error = $"The software built on this server is v{built}, not v{version}. Raise VoyagerClientVersion in " +
+                        "Directory.Build.props, push it to GitHub and run Pull from GitHub & Restart Services first."
+            });
+
+        var release = new AgentReleaseEntity
+        {
+            Version = version,
+            MinimumSupportedVersion = current.MinimumSupportedVersion,
+            ReleaseNotes = string.IsNullOrWhiteSpace(request.ReleaseNotes) ? $"Voyager v{version}" : request.ReleaseNotes.Trim(),
+            AutoUpdateEnabled = request.AutoUpdateEnabled,
+            PackageUrl = string.IsNullOrWhiteSpace(request.PackageUrl) ? null : request.PackageUrl.Trim(),
+            DesktopDownloadUrl = string.IsNullOrWhiteSpace(request.DesktopDownloadUrl) ? null : request.DesktopDownloadUrl.Trim(),
+            UpdatedAtUtc = DateTimeOffset.UtcNow,
+            UpdatedByEmail = User.GetEmail()
+        };
+        db.AgentReleases.Add(release);
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAuditAsync(
-            User.GetOrgId(),
-            User.GetEmail(),
-            "AgentReleasePublished",
-            "AgentRelease",
-            release.Version,
-            "Success",
-            HttpContext.GetClientIp(),
-            $"Published client/agent version {release.Version} (AutoUpdate={release.AutoUpdateEnabled}).",
-            ct);
+            User.GetOrgId(), User.GetEmail(), "AgentReleasePublished", "AgentRelease", release.Version,
+            "Success", HttpContext.GetClientIp(),
+            $"Released server agent / client app v{release.Version} (previous v{current.Version}, auto-update {(release.AutoUpdateEnabled ? "on" : "off")}).", ct);
 
         var baseUrl = $"{Request.Scheme}://{Request.Host}".TrimEnd('/');
         return Ok(await releaseService.ToDtoAsync(release, baseUrl, ct));
+    }
+
+    /// <summary>Turns automatic updates of the current release on or off (and edits its notes) without a new version.</summary>
+    [HttpPost("agent-release/settings")]
+    [Authorize]
+    public async Task<ActionResult<AgentReleaseDto>> UpdateAgentReleaseSettings([FromBody] AgentReleaseSettingsRequest request, CancellationToken ct)
+    {
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        release.AutoUpdateEnabled = request.AutoUpdateEnabled;
+        if (!string.IsNullOrWhiteSpace(request.ReleaseNotes)) release.ReleaseNotes = request.ReleaseNotes.Trim();
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            User.GetOrgId(), User.GetEmail(), "AgentReleaseSettings", "AgentRelease", release.Version,
+            "Success", HttpContext.GetClientIp(), $"Auto-update for v{release.Version} turned {(release.AutoUpdateEnabled ? "on" : "off")}.", ct);
+
+        var baseUrl = $"{Request.Scheme}://{Request.Host}".TrimEnd('/');
+        return Ok(await releaseService.ToDtoAsync(release, baseUrl, ct));
+    }
+
+    [HttpGet("agent-releases")]
+    [Authorize]
+    public async Task<ActionResult<List<AgentReleaseHistoryDto>>> AgentReleaseHistory(CancellationToken ct)
+    {
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+        return Ok(await releaseService.HistoryAsync(ct));
+    }
+
+    /// <summary>Versions installed on every customer's VPN server agents, against the current release.</summary>
+    [HttpGet("fleet-versions")]
+    [Authorize]
+    public async Task<ActionResult<FleetVersionsDto>> FleetVersions(CancellationToken ct)
+    {
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        var rows = await (from d in db.Devices
+                          join o in db.Organizations on d.OrganizationId equals o.Id
+                          where d.Status != DeviceStatus.Revoked
+                          select new { d.OrganizationId, o.Name, d.AgentVersion, d.UpdateRequested }).ToListAsync(ct);
+
+        static Dictionary<string, int> Count(IEnumerable<string> versions) => versions
+            .GroupBy(v => string.IsNullOrWhiteSpace(v) ? "unknown" : v)
+            .OrderByDescending(g => Voyager.Shared.VoyagerVersion.Parse(g.Key) ?? new Version(0, 0))
+            .ToDictionary(g => g.Key, g => g.Count());
+        bool Outdated(string v) => Voyager.Shared.VoyagerVersion.IsNewer(release.Version, v);
+
+        var customers = rows.GroupBy(r => new { r.OrganizationId, r.Name })
+            .Select(g => new FleetCustomerVersionsDto(g.Key.OrganizationId, g.Key.Name, g.Count(),
+                g.Count(r => Outdated(r.AgentVersion)), Count(g.Select(r => r.AgentVersion))))
+            .OrderByDescending(c => c.Outdated).ThenBy(c => c.OrganizationName).ToList();
+
+        return Ok(new FleetVersionsDto(release.Version, releaseService.BuiltVersion, release.AutoUpdateEnabled, rows.Count,
+            rows.Count(r => Outdated(r.AgentVersion)), rows.Count(r => r.UpdateRequested),
+            Count(rows.Select(r => r.AgentVersion)), customers));
+    }
+
+    /// <summary>Queues the current release for every outdated server agent - of all customers, or of one customer.</summary>
+    [HttpPost("fleet-update")]
+    [Authorize]
+    public async Task<IActionResult> FleetUpdate([FromBody] FleetUpdateRequest request, CancellationToken ct)
+    {
+        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+        var release = await releaseService.GetOrCreateCurrentAsync(ct);
+        var query = db.Devices.Where(d => d.Status != DeviceStatus.Revoked);
+        if (request.OrganizationId is Guid orgId) query = query.Where(d => d.OrganizationId == orgId);
+        var outdated = (await query.ToListAsync(ct))
+            .Where(d => Voyager.Shared.VoyagerVersion.IsNewer(release.Version, d.AgentVersion)).ToList();
+        foreach (var d in outdated)
+        {
+            d.UpdateRequested = true;
+            d.TargetVersion = release.Version;
+            d.UpdateOfferedAt = null;
+        }
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAuditAsync(
+            User.GetOrgId(), User.GetEmail(), "FleetUpdateQueued", "AgentRelease", release.Version,
+            "Success", HttpContext.GetClientIp(),
+            $"Queued v{release.Version} for {outdated.Count} outdated device(s){(request.OrganizationId is null ? " of all customers" : "")}.", ct);
+        return Ok(new { queuedCount = outdated.Count, targetVersion = release.Version });
     }
 
     [HttpGet("deploy-status")]
