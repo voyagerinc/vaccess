@@ -27,4 +27,23 @@ public sealed class VoyagerOptions
 
     /// <summary>Folder holding uploaded software builds (mount a persistent volume here in Docker).</summary>
     public string? SoftwareStorePath { get; set; }
+
+    /// <summary>Public address of the admin portal (e.g. https://vaccess.voyager.co.in), used for links in emails.
+    /// Links are never built from the request's Host header.</summary>
+    public string? PortalUrl { get; set; }
+
+    /// <summary>Outgoing mail for password-reset emails. Leave Host empty to disable email.</summary>
+    public SmtpOptions Smtp { get; set; } = new();
+}
+
+public sealed class SmtpOptions
+{
+    public string? Host { get; set; }
+    /// <summary>587 (STARTTLS) or 25. Port 465 (implicit TLS) is not supported by the .NET SMTP client.</summary>
+    public int Port { get; set; } = 587;
+    public string? Username { get; set; }
+    public string? Password { get; set; }
+    public string? From { get; set; }
+    public string FromName { get; set; } = "Voyager";
+    public bool EnableSsl { get; set; } = true;
 }

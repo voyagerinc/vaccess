@@ -134,6 +134,20 @@ organization) can generate/revoke licenses, publish builds, publish agent releas
 Uploaded builds are stored in the `voyager_software` Docker volume. License documents are signed with an RSA-3072 key that is
 generated on first use and kept in the database (`PlatformSecrets`).
 
+## Passwords: forgot password, admin reset, change password
+
+- **Forgot password?** on the portal sign-in page emails a one-time link (valid 30 minutes) to choose a new password.
+  The answer never reveals whether an account exists, and one email per account per minute is sent at most.
+  Set up SMTP in `deploy/.env` (`SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`); links point to
+  `PORTAL_ORIGIN`. Without SMTP the page tells users to ask their administrator.
+- **Company admin**: **Users & RBAC > Reset password** for the company's own users (for example client PC logins). The admin can set a
+  password, which is generated and shown once, or email a reset link. An account that also belongs to another company can't be reset by a
+  company admin. Only an Owner can reset another Owner or turn off two-factor sign-in for administrators.
+- **Voyager sysadmin**: **Users & RBAC > Customer accounts** searches every customer's users by email, name or company and
+  resets the password (set or email link, optionally turning off two-factor sign-in for a lost phone).
+- **Change password** in the portal sidebar, for the signed-in user.
+- Every reset signs the user out everywhere and is written to the audit log.
+
 ## Windows Service Installation & Upgrade
 
 Publish Agent + Desktop and install as an auto-starting Windows Service (`VoyagerRemoteAgent`):

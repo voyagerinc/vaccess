@@ -40,6 +40,14 @@ services:
       Voyager__UpdaterUrl: http://updater:5190
       Voyager__PlatformAdminEmails__0: ${VOYAGER_PLATFORM_ADMIN_EMAIL:-}
       Voyager__SoftwareStorePath: /app/software
+      Voyager__PortalUrl: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
+      Voyager__Smtp__Host: ${SMTP_HOST:-}
+      Voyager__Smtp__Port: ${SMTP_PORT:-587}
+      Voyager__Smtp__Username: ${SMTP_USERNAME:-}
+      Voyager__Smtp__Password: ${SMTP_PASSWORD:-}
+      Voyager__Smtp__From: ${SMTP_FROM:-}
+      Voyager__Smtp__FromName: ${SMTP_FROM_NAME:-Voyager}
+      Voyager__Smtp__EnableSsl: ${SMTP_ENABLE_SSL:-true}
       Cors__AllowedOrigins__0: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
       Cors__AllowedOrigins__1: http://localhost:3000
     volumes:

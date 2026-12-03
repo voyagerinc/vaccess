@@ -7,16 +7,40 @@ using System.Text.Json;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Voyager.ControlApi.Services;
 using Voyager.Shared.Crypto;
 using Voyager.Shared.Models;
 using Xunit;
 
 namespace Voyager.Tests;
 
+/// <summary>Captures outgoing email instead of using SMTP.</summary>
+public sealed class CapturingEmailService() : EmailService(Options.Create(new VoyagerOptions()), NullLogger<EmailService>.Instance)
+{
+    public List<(string To, string Subject, string Text)> Sent { get; } = [];
+    public override bool IsConfigured => true;
+
+    public override Task<bool> SendAsync(string to, string subject, string textBody, string htmlBody, CancellationToken ct)
+    {
+        lock (Sent) Sent.Add((to, subject, textBody));
+        return Task.FromResult(true);
+    }
+
+    public List<(string To, string Subject, string Text)> To(string email)
+    {
+        lock (Sent) return Sent.Where(m => string.Equals(m.To, email, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+}
+
 public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     public const string PlatformAdminEmail = "vendor-admin@voyager.test";
+    public CapturingEmailService Email { get; } = new();
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voyager_test_{Guid.NewGuid():N}.db");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -30,9 +54,11 @@ public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLi
                 ["Voyager:SeedDemoData"] = "false",
                 ["Voyager:AuthRateLimitPerMinute"] = "1000",
                 ["Voyager:PlatformAdminEmails:0"] = PlatformAdminEmail,
+                ["Voyager:PortalUrl"] = "https://portal.voyager.test",
                 ["Voyager:SoftwareStorePath"] = Path.Combine(Path.GetTempPath(), $"voyager_sw_{Guid.NewGuid():N}")
             });
         });
+        builder.ConfigureTestServices(services => services.AddSingleton<EmailService>(Email));
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -575,6 +601,110 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         (await company.PostAsJsonAsync($"/api/support/tickets/{ticket.Id}/status", new SupportStatusRequest("Closed"))).EnsureSuccessStatusCode();
         Assert.Equal(SupportTicketStatus.Closed,
             (await company.GetFromJsonAsync<List<SupportTicketDto>>("/api/support/tickets"))!.Single(t => t.Id == ticket.Id).Status);
+    }
+
+    [Fact]
+    public async Task PasswordReset_ByEmailLink_CompanyAdmin_AndVendor()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+
+        async Task<HttpClient> SignIn(string email, string password)
+        {
+            var c = factory.CreateClient();
+            var r = await c.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password, null));
+            r.EnsureSuccessStatusCode();
+            var auth = await r.Content.ReadFromJsonAsync<AuthResponse>();
+            c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.AccessToken);
+            return c;
+        }
+        async Task<HttpStatusCode> LoginStatus(string email, string password) =>
+            (await factory.CreateClient().PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password, null))).StatusCode;
+        async Task<(string Email, string Password)> NewCompany(string name)
+        {
+            var email = $"pr_{Guid.NewGuid():N}@company.test";
+            var issued = await (await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+                name, email, LicensePlan.Business, 2, 30, 72, false, null,
+                CreateCompanyAccount: true, Product: LicenseProduct.RemoteAppRdp))).Content.ReadFromJsonAsync<IssuedLicenseDto>();
+            return (email, issued!.InitialAdminPassword!);
+        }
+
+        var (adminEmail, adminPassword) = await NewCompany("Reset Co");
+        var admin = await SignIn(adminEmail, adminPassword);
+        var userEmail = $"pc_{Guid.NewGuid():N}@company.test";
+        var member = await (await admin.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(userEmail, "Client PC", OrganizationRole.StandardUser))).Content.ReadFromJsonAsync<MemberDto>();
+        var anon = factory.CreateClient();
+
+        Assert.True((await anon.GetFromJsonAsync<PasswordResetOptionsDto>("/api/auth/password-reset/options"))!.EmailEnabled);
+
+        // 1) Forgot password: link emailed; unknown accounts get the same answer and no email; no resend within a minute
+        (await anon.PostAsJsonAsync("/api/auth/password-reset/request", new PasswordResetRequest(userEmail))).EnsureSuccessStatusCode();
+        (await anon.PostAsJsonAsync("/api/auth/password-reset/request", new PasswordResetRequest(userEmail))).EnsureSuccessStatusCode();
+        var unknown = await anon.PostAsJsonAsync("/api/auth/password-reset/request", new PasswordResetRequest("nobody@nowhere.test"));
+        unknown.EnsureSuccessStatusCode();
+        Assert.Empty(factory.Email.To("nobody@nowhere.test"));
+        var mails = factory.Email.To(userEmail);
+        Assert.Single(mails);
+        var link = mails[0].Text.Split('\n').Single(l => l.StartsWith("https://portal.voyager.test/#reset="));
+        var code = Uri.UnescapeDataString(link.Split("#reset=")[1].Split('&')[0]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await anon.PostAsJsonAsync("/api/auth/password-reset/confirm",
+            new PasswordResetConfirmRequest(userEmail, "wrong-code", "NewPass!2026"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anon.PostAsJsonAsync("/api/auth/password-reset/confirm",
+            new PasswordResetConfirmRequest(userEmail, code, "short"))).StatusCode);
+        (await anon.PostAsJsonAsync("/api/auth/password-reset/confirm",
+            new PasswordResetConfirmRequest(userEmail, code, "NewPass!2026"))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await anon.PostAsJsonAsync("/api/auth/password-reset/confirm",
+            new PasswordResetConfirmRequest(userEmail, code, "Again!2026x"))).StatusCode); // one-time code
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginStatus(userEmail, member!.InitialPassword!));
+        Assert.Equal(HttpStatusCode.OK, await LoginStatus(userEmail, "NewPass!2026"));
+
+        // 2) Company admin resets their client login (generated password shown once)
+        var reset = await (await admin.PostAsJsonAsync($"/api/organizations/current/members/{member.UserId}/reset-password",
+            new AdminPasswordResetRequest())).Content.ReadFromJsonAsync<AdminPasswordResetResult>();
+        Assert.StartsWith("Voy-", reset!.TemporaryPassword);
+        Assert.Equal(HttpStatusCode.OK, await LoginStatus(userEmail, reset.TemporaryPassword!));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(
+            $"/api/organizations/current/members/{member.UserId}/reset-password", new AdminPasswordResetRequest("set", "short"))).StatusCode);
+
+        // ... but not users of another company, nor accounts shared with another company
+        var (otherEmail, otherPassword) = await NewCompany("Other Reset Co");
+        var other = await SignIn(otherEmail, otherPassword);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync(
+            $"/api/organizations/current/members/{member.UserId}/reset-password", new AdminPasswordResetRequest())).StatusCode);
+        (await other.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(userEmail, "Client PC", OrganizationRole.StandardUser))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(
+            $"/api/organizations/current/members/{member.UserId}/reset-password", new AdminPasswordResetRequest())).StatusCode);
+
+        // 3) Vendor (sysadmin): only platform admins; search by company; email link or set password
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/admin/users?q=reset")).StatusCode);
+        var found = await vendor.GetFromJsonAsync<List<AdminUserDto>>("/api/admin/users?q=Other Reset Co");
+        var target = found!.Single(u => u.Id == member.UserId);
+        Assert.Equal(2, target.Organizations.Count);
+
+        var before = factory.Email.To(userEmail).Count;
+        var emailed = await (await vendor.PostAsJsonAsync($"/api/admin/users/{member.UserId}/reset-password",
+            new AdminPasswordResetRequest(AdminPasswordResetModes.EmailLink))).Content.ReadFromJsonAsync<AdminPasswordResetResult>();
+        Assert.True(emailed!.EmailSent);
+        Assert.Null(emailed.TemporaryPassword);
+        Assert.Equal(before + 1, factory.Email.To(userEmail).Count);
+        Assert.Contains("administrator", factory.Email.To(userEmail).Last().Text);
+
+        var set = await (await vendor.PostAsJsonAsync($"/api/admin/users/{member.UserId}/reset-password",
+            new AdminPasswordResetRequest(AdminPasswordResetModes.SetPassword, "VendorSet!2026", DisableMfa: true)))
+            .Content.ReadFromJsonAsync<AdminPasswordResetResult>();
+        Assert.Equal("VendorSet!2026", set!.TemporaryPassword);
+        Assert.Equal(HttpStatusCode.OK, await LoginStatus(userEmail, "VendorSet!2026"));
+
+        // 4) The user changes the temporary password
+        var user = await SignIn(userEmail, "VendorSet!2026");
+        Assert.Equal(HttpStatusCode.BadRequest, (await user.PostAsJsonAsync("/api/auth/change-password",
+            new ChangePasswordRequest("wrong", "Mine!2026xyz"))).StatusCode);
+        (await user.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest("VendorSet!2026", "Mine!2026xyz")))
+            .EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, await LoginStatus(userEmail, "Mine!2026xyz"));
     }
 
     private static bool VerifyLicenseSignature(LicensePublicKeyDto key, SignedLicenseDocument doc)

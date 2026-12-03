@@ -593,3 +593,21 @@ public static class SupportActions
     public static readonly string[] All =
         [RepairRemoteApps, RepairPrinting, RestartRemoteDesktop, RefreshPolicy, InstallUpdate, SendDiagnostics];
 }
+
+// ---- Password reset & change
+public sealed record PasswordResetOptionsDto(bool EmailEnabled);
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
+public static class AdminPasswordResetModes
+{
+    /// <summary>Set a new password now (given, or generated and shown once to the administrator).</summary>
+    public const string SetPassword = "set";
+    /// <summary>Email the user a one-time reset link.</summary>
+    public const string EmailLink = "email";
+}
+
+public sealed record AdminPasswordResetRequest(string Mode = AdminPasswordResetModes.SetPassword, string? NewPassword = null, bool DisableMfa = false);
+public sealed record AdminPasswordResetResult(string? TemporaryPassword, bool EmailSent, string Message);
+public sealed record AdminUserOrgDto(Guid OrganizationId, string OrganizationName, OrganizationRole Role);
+public sealed record AdminUserDto(Guid Id, string Email, string FullName, string Status, bool MfaEnabled,
+    DateTimeOffset CreatedAt, List<AdminUserOrgDto> Organizations);

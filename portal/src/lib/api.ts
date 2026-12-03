@@ -376,3 +376,19 @@ export const SUPPORT_ACTION_LABELS: Record<string, string> = {
   install_update: "Install the latest Server Manager",
   send_diagnostics: "Send fresh diagnostics",
 };
+
+export interface AdminUserDto {
+  id: string;
+  email: string;
+  fullName: string;
+  status: string;
+  mfaEnabled: boolean;
+  createdAt: string;
+  organizations: { organizationId: string; organizationName: string; role: number }[];
+}
+
+export interface AdminPasswordResetResult {
+  temporaryPassword?: string | null;
+  emailSent: boolean;
+  message: string;
+}

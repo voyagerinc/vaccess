@@ -53,6 +53,14 @@ import {
   LICENSE_PLAN_LABELS,
   LICENSE_STATUS_LABELS,
 } from "@/lib/api";
+import {
+  ChangePasswordDialog,
+  CustomerAccountsPanel,
+  PasswordRecovery,
+  ResetPasswordDialog,
+  ResetTarget,
+  readResetLink,
+} from "./PasswordTools";
 
 type TabKey =
   | "overview"
@@ -79,6 +87,12 @@ export default function VoyagerAdminPortal() {
   const [orgName, setOrgName] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
+  // Password recovery on the sign-in page (null = normal sign-in form)
+  const [recovery, setRecovery] = useState<{ email: string; code?: string } | null>(null);
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  const [resetEmailEnabled, setResetEmailEnabled] = useState(false);
+  const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   // Data state
   const [devices, setDevices] = useState<DeviceDto[]>([]);
@@ -289,6 +303,30 @@ export default function VoyagerAdminPortal() {
   useEffect(() => {
     if (token) loadDashboardData();
   }, [token, loadDashboardData]);
+
+  // Opened from a password-reset email link (#reset=CODE&email=EMAIL)
+  useEffect(() => {
+    const apply = () => {
+      const link = readResetLink();
+      if (link) {
+        setAuth(null); // a reset link always opens the reset form, even when someone is signed in
+        setRecovery({ email: link.email, code: link.code });
+      }
+    };
+    apply();
+    window.addEventListener("hashchange", apply); // link opened in a tab where the portal is already open
+    return () => window.removeEventListener("hashchange", apply);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    apiRequest<{ emailEnabled: boolean }>("/api/auth/password-reset/options")
+      .then((o) => setResetEmailEnabled(o.emailEnabled))
+      .catch(() => setResetEmailEnabled(false));
+  }, [token]);
+
+  const myRole = auth?.organizations.find((o) => o.organizationId === activeOrgId)?.role ?? auth?.organizations[0]?.role;
+  const canManageUsers = myRole === 0 || myRole === 1;
 
   useEffect(() => {
     if (!deployPolling || !token) return;
@@ -804,15 +842,43 @@ export default function VoyagerAdminPortal() {
             <Shield className="w-4 h-4" /> Voyager Remote Access
           </div>
           <h1 className="text-2xl font-bold text-white mb-1">
-            {isRegisterMode ? "Create Organization" : "Admin Portal Sign In"}
+            {recovery ? "Reset Password" : isRegisterMode ? "Create Organization" : "Admin Portal Sign In"}
           </h1>
           <p className="text-sm text-slate-400 mb-6">
             Manage private WireGuard overlay devices, policies, MFA, and RDP access.
           </p>
 
+          {recovery ? (
+            <>
+              <PasswordRecovery
+                key={`${recovery.email}|${recovery.code ?? ""}`}
+                initialEmail={recovery.email}
+                initialCode={recovery.code}
+                onDone={(doneEmail, message) => {
+                  setRecovery(null);
+                  setEmail(doneEmail);
+                  setPassword("");
+                  setError(null);
+                  setLoginNotice(message);
+                }}
+              />
+              <button
+                onClick={() => setRecovery(null)}
+                className="mt-5 text-xs text-sky-400 hover:underline"
+              >
+                Back to Sign In
+              </button>
+            </>
+          ) : (
+          <>
           {error && (
             <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
               {error}
+            </div>
+          )}
+          {loginNotice && !isRegisterMode && (
+            <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+              {loginNotice}
             </div>
           )}
 
@@ -895,8 +961,22 @@ export default function VoyagerAdminPortal() {
             >
               {isRegisterMode ? "Back to Sign In" : "Create new organization"}
             </button>
-            <span>API: {API_BASE}</span>
+            {!isRegisterMode && (
+              <button
+                onClick={() => {
+                  setRecovery({ email });
+                  setError(null);
+                  setLoginNotice(null);
+                }}
+                className="text-sky-400 hover:underline"
+              >
+                Forgot password?
+              </button>
+            )}
           </div>
+          <div className="mt-2 text-right text-[10px] text-slate-600">API: {API_BASE}</div>
+          </>
+          )}
         </div>
       </div>
     );
@@ -989,6 +1069,12 @@ export default function VoyagerAdminPortal() {
             </button>
           )}
           <button
+            onClick={() => setChangingPassword(true)}
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+          >
+            <KeyRound className="w-3.5 h-3.5" /> Change password
+          </button>
+          <button
             onClick={() => setAuth(null)}
             className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded"
           >
@@ -1034,6 +1120,29 @@ export default function VoyagerAdminPortal() {
               Dismiss
             </button>
           </div>
+        )}
+
+        {changingPassword && (
+          <ChangePasswordDialog
+            token={token}
+            onClose={() => setChangingPassword(false)}
+            onChanged={(message) => {
+              setChangingPassword(false);
+              setPassword("");
+              setLoginNotice(message);
+              setAuth(null);
+            }}
+          />
+        )}
+        {resetTarget && (
+          <ResetPasswordDialog
+            target={resetTarget}
+            endpoint={`/api/organizations/current/members/${resetTarget.userId}/reset-password`}
+            token={token}
+            emailEnabled={resetEmailEnabled}
+            allowDisableMfa={myRole === 0}
+            onClose={() => setResetTarget(null)}
+          />
         )}
 
         {mfaSetup && (
@@ -1548,6 +1657,7 @@ export default function VoyagerAdminPortal() {
                     <th className="p-3">Role</th>
                     <th className="p-3">MFA</th>
                     <th className="p-3">Status</th>
+                    {canManageUsers && <th className="p-3"></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
@@ -1566,11 +1676,25 @@ export default function VoyagerAdminPortal() {
                         )}
                       </td>
                       <td className="p-3">{m.status}</td>
+                      {canManageUsers && (
+                        <td className="p-3 text-right">
+                          {m.userId !== auth.user?.id && (
+                            <button
+                              onClick={() => setResetTarget({ userId: m.userId, email: m.email, fullName: m.fullName })}
+                              className="text-sky-400 hover:underline"
+                            >
+                              Reset password
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+
+            {isPlatformAdmin && <CustomerAccountsPanel token={token} emailEnabled={resetEmailEnabled} />}
           </div>
         )}
 

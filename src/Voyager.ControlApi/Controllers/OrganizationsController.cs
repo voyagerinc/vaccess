@@ -14,6 +14,7 @@ public sealed class OrganizationsController(
     VoyagerDbContext db,
     OverlayIpAllocator ipAllocator,
     LicenseService licenseService,
+    PasswordResetService passwordReset,
     AuditService auditService) : ControllerBase
 {
     [HttpGet]
@@ -177,6 +178,38 @@ public sealed class OrganizationsController(
             "Success", HttpContext.GetClientIp(), $"Updated role={membership.Role}, status={membership.Status}.", ct);
 
         return NoContent();
+    }
+
+    /// <summary>Company admin resets the password of one of the company's own users (e.g. a client PC login).</summary>
+    [HttpPost("current/members/{targetUserId:guid}/reset-password")]
+    public async Task<ActionResult<AdminPasswordResetResult>> ResetMemberPassword(
+        Guid targetUserId, [FromBody] AdminPasswordResetRequest request, CancellationToken ct)
+    {
+        var actorRole = User.GetOrgRole();
+        if (!actorRole.IsAdminOrOwner()) return Forbid();
+        if (targetUserId == User.GetUserId())
+            return BadRequest(new { error = "Use \"Change my password\" for your own account." });
+
+        var orgId = User.GetOrgId();
+        var membership = await db.Memberships.FirstOrDefaultAsync(m => m.OrganizationId == orgId && m.UserId == targetUserId, ct);
+        if (membership is null) return NotFound();
+        if (membership.Role == OrganizationRole.Owner && actorRole != OrganizationRole.Owner)
+            return BadRequest(new { error = "Only an Owner can reset another Owner's password." });
+        // An account that also belongs to another company is not this company's to reset.
+        if (await db.Memberships.AnyAsync(m => m.UserId == targetUserId && m.OrganizationId != orgId, ct))
+            return BadRequest(new { error = "This person's account is also used by another company. They can use \"Forgot password?\" on the sign-in page, or contact Voyager support." });
+        if (request.DisableMfa && actorRole != OrganizationRole.Owner && membership.Role != OrganizationRole.StandardUser
+            && membership.Role != OrganizationRole.ReadOnlyAuditor)
+            return BadRequest(new { error = "Only an Owner can turn off two-factor sign-in for administrators." });
+
+        var user = await db.Users.FirstAsync(u => u.Id == targetUserId, ct);
+        var (result, error) = await PasswordResetActions.ApplyAsync(passwordReset, user, request, User.GetEmail(), ct);
+        if (error is not null) return BadRequest(new { error });
+
+        await auditService.LogAuditAsync(
+            orgId, User.GetEmail(), "MemberPasswordReset", "User", user.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), result!.Message, ct);
+        return Ok(result);
     }
 
     [HttpDelete("current/members/{targetUserId:guid}")]

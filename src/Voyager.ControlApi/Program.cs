@@ -83,6 +83,8 @@ builder.Services.AddScoped<PlatformAdminService>();
 builder.Services.AddScoped<UserCredentialService>();
 builder.Services.AddScoped<RemoteAppLicenseService>();
 builder.Services.AddScoped<SupportTicketService>();
+builder.Services.AddSingleton<EmailService>();
+builder.Services.AddScoped<PasswordResetService>();
 builder.Services.AddScoped<SoftwareStoreService>();
 builder.Services.AddSingleton<LicenseSigningService>();
 builder.Services.AddHostedService<DeviceHealthMonitorService>();

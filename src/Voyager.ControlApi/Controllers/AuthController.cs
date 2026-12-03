@@ -20,6 +20,7 @@ public sealed class AuthController(
     LicenseService licenseService,
     AuditService auditService,
     UserCredentialService credentialService,
+    PasswordResetService passwordReset,
     IOptions<VoyagerOptions> options) : ControllerBase
 {
     private readonly VoyagerOptions _options = options.Value;
@@ -189,57 +190,76 @@ public sealed class AuthController(
         return NoContent();
     }
 
+    /// <summary>Lets the sign-in page know whether "Forgot password?" can send an email.</summary>
+    [HttpGet("password-reset/options")]
+    public ActionResult<PasswordResetOptionsDto> PasswordResetOptions() =>
+        Ok(new PasswordResetOptionsDto(passwordReset.EmailEnabled));
+
     [HttpPost("password-reset/request")]
     [EnableRateLimiting("auth")]
     public async Task<IActionResult> RequestPasswordReset([FromBody] PasswordResetRequest request, CancellationToken ct)
     {
-        var normEmail = request.Email.Trim().ToUpperInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
+        const string generic = "If an account exists for this email, a reset link has been sent. Check your inbox (and spam folder).";
+        var normEmail = (request.Email ?? string.Empty).Trim().ToUpperInvariant();
+        var user = normEmail.Length == 0 ? null
+            : await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail && u.Status == "Active", ct);
         if (user is null)
+            return Ok(new { message = generic }); // do not reveal whether the account exists
+
+        var resetToken = await passwordReset.IssueTokenAsync(user, ct);
+        if (resetToken is not null)
         {
-            // Do not enumerate accounts
-            return Ok(new { message = "If the account exists, recovery instructions have been issued." });
+            var sent = await passwordReset.SendResetEmailAsync(user, resetToken, null, ct);
+            var orgId = await db.Memberships.Where(m => m.UserId == user.Id).Select(m => (Guid?)m.OrganizationId).FirstOrDefaultAsync(ct);
+            await auditService.LogAuditAsync(
+                orgId ?? Guid.Empty, user.Email, "PasswordResetRequested", "User", user.Id.ToString(),
+                sent ? "Success" : "Failure", HttpContext.GetClientIp(),
+                sent ? "Reset link emailed." : "Reset requested but the email could not be sent (SMTP not configured or failed).", ct);
         }
 
-        var resetToken = SecurityHelpers.GenerateSecureToken(18);
-        user.PasswordResetTokenHash = SecurityHelpers.Sha256Hex(resetToken);
-        user.PasswordResetExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30);
-        await db.SaveChangesAsync(ct);
-
-        // In production this is emailed; return preview only in Development for local testing
+        // The code is only returned to the caller on a local development API, for testing without email.
         var env = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>();
-        return Ok(new
-        {
-            message = "If the account exists, recovery instructions have been issued.",
-            devResetToken = env.IsDevelopment() ? resetToken : null
-        });
+        return Ok(new { message = generic, devResetToken = env.IsDevelopment() ? resetToken : null });
     }
 
     [HttpPost("password-reset/confirm")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ConfirmPasswordReset([FromBody] PasswordResetConfirmRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
-            return BadRequest(new { error = "New password must be at least 8 characters." });
+        if (PasswordResetService.ValidateNewPassword(request.NewPassword) is { } bad)
+            return BadRequest(new { error = bad });
 
-        var normEmail = request.Email.Trim().ToUpperInvariant();
+        var normEmail = (request.Email ?? string.Empty).Trim().ToUpperInvariant();
         var user = await db.Users.FirstOrDefaultAsync(u => u.NormalizedEmail == normEmail, ct);
-        if (user is null || user.PasswordResetTokenHash is null || user.PasswordResetExpiresAt < DateTimeOffset.UtcNow)
-            return BadRequest(new { error = "Invalid or expired password reset token." });
+        if (user is null || !await passwordReset.ConfirmAsync(user, request.ResetToken ?? string.Empty, request.NewPassword, ct))
+            return BadRequest(new { error = "This reset link or code is invalid or has expired. Request a new one." });
 
-        var providedHash = SecurityHelpers.Sha256Hex(request.ResetToken.Trim());
-        if (!SecurityHelpers.ConstantTimeEqualsHex(user.PasswordResetTokenHash, providedHash))
-            return BadRequest(new { error = "Invalid password reset token." });
+        var orgId = await db.Memberships.Where(m => m.UserId == user.Id).Select(m => (Guid?)m.OrganizationId).FirstOrDefaultAsync(ct);
+        await auditService.LogAuditAsync(
+            orgId ?? Guid.Empty, user.Email, "PasswordReset", "User", user.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), "Password reset with an emailed code; all sessions signed out.", ct);
+        return Ok(new { message = "Password updated. Sign in with your new password." });
+    }
 
-        user.PasswordHash = SecurityHelpers.HashPassword(user, request.NewPassword);
-        user.PasswordResetTokenHash = null;
-        user.PasswordResetExpiresAt = null;
+    [Authorize]
+    [HttpPost("change-password")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken ct)
+    {
+        if (PasswordResetService.ValidateNewPassword(request.NewPassword) is { } bad)
+            return BadRequest(new { error = bad });
 
-        // Revoke all existing sessions on password reset
-        var sessions = await db.RefreshSessions.Where(s => s.UserId == user.Id && s.RevokedAt == null).ToListAsync(ct);
-        foreach (var s in sessions) s.RevokedAt = DateTimeOffset.UtcNow;
+        var userId = User.GetUserId();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null) return Unauthorized();
+        if (!SecurityHelpers.VerifyPassword(user, request.CurrentPassword ?? string.Empty))
+            return BadRequest(new { error = "Current password is wrong." });
 
-        await db.SaveChangesAsync(ct);
-        return Ok(new { message = "Password updated and active sessions revoked." });
+        await passwordReset.SetPasswordAsync(user, request.NewPassword, disableMfa: false, ct);
+        await auditService.LogAuditAsync(
+            User.GetOrgId(), user.Email, "PasswordChanged", "User", user.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), "User changed their password; all sessions signed out.", ct);
+        return Ok(new { message = "Password changed. Sign in again with the new password." });
     }
 
     [Authorize]
