@@ -21,6 +21,7 @@ import {
   Trash2,
   Upload,
   LifeBuoy,
+  BookOpen,
 } from "lucide-react";
 import {
   API_BASE,
@@ -61,6 +62,7 @@ import {
   ResetTarget,
   readResetLink,
 } from "./PasswordTools";
+import { VendorGuide } from "./VendorGuide";
 
 type TabKey =
   | "overview"
@@ -70,7 +72,8 @@ type TabKey =
   | "licensing"
   | "audit"
   | "support"
-  | "system";
+  | "system"
+  | "guide";
 
 export default function VoyagerAdminPortal() {
   const [auth, setAuth] = useState<AuthResponse | null>(null);
@@ -1031,6 +1034,7 @@ export default function VoyagerAdminPortal() {
             {(
               [
                 ["overview", "Dashboard", Activity],
+                ...(isPlatformAdmin ? [["guide", "Sysadmin Guide", BookOpen]] : []),
                 ["devices", "Devices", Monitor],
                 ["users", "Users & RBAC", Users],
                 ["policies", "Access Policies", Lock],
@@ -1087,7 +1091,7 @@ export default function VoyagerAdminPortal() {
       <main className="flex-1 p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-bold capitalize">
-            {tab === "overview" ? "Operations Dashboard" : tab}
+            {tab === "overview" ? "Operations Dashboard" : tab === "guide" ? "Sysadmin Guide" : tab}
           </h2>
           <div className="flex items-center gap-2">
             <button
@@ -1174,6 +1178,11 @@ export default function VoyagerAdminPortal() {
               </button>
             </div>
           </div>
+        )}
+
+        {/* SYSADMIN GUIDE (Voyager platform admins only) */}
+        {tab === "guide" && isPlatformAdmin && (
+          <VendorGuide onNavigate={setTab} serverManagerVersion={serverManagerInfo?.available ? serverManagerInfo.version : null} />
         )}
 
         {/* OVERVIEW TAB */}
