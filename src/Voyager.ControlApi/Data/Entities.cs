@@ -263,3 +263,28 @@ public sealed class PlatformSecretEntity
     public string Value { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
+
+public sealed class SupportTicketEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; set; }
+    public Guid? ActivationId { get; set; }
+    public string Hostname { get; set; } = string.Empty;
+    public string Subject { get; set; } = string.Empty;
+    public string Status { get; set; } = "Open";
+    public string CreatedByEmail { get; set; } = string.Empty;
+    public string Diagnostics { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class SupportMessageEntity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid TicketId { get; set; }
+    public string Author { get; set; } = string.Empty;
+    public bool FromVendor { get; set; }
+    public string Body { get; set; } = string.Empty;
+    public string? Action { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}

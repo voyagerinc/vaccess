@@ -3,17 +3,23 @@
 Run on the Remote Desktop server (as Administrator). It:
   * publishes applications as RemoteApps (TSAppAllowList registry), incl. a Logout app,
   * builds a client package (self-extracting EXE + ZIP) that puts one desktop icon
-    per application plus a Logout icon on each user's PC.
+    per application plus a Logout icon on each user's PC,
+  * manages Windows users and sessions, Remote Desktop server policy and session lockdown,
+    security (account lockout, password rules, brute-force defender, RDP port),
+  * installs HTML5 web access (browser portal), and
+  * talks to Voyager: support tickets with suggested fixes and verified self-updates.
 Built into a standalone EXE with PyInstaller - Python is not needed on the server.
 Licensed: a company administrator signs in once per server (see voyager_license.py).
 """
-import ctypes, json, os, re, shutil, subprocess, sys, tempfile, zipfile
+import ctypes, json, os, queue, re, shutil, subprocess, sys, tempfile, threading, zipfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import winreg
 import voyager_printer as vp
 import voyager_signing as vs
 import voyager_license as vl
+import voyager_tabs as vt
+import voyager_webaccess as vweb
 
 APP_TITLE = 'Voyager RemoteApp Server Manager'
 CONFIG_DIR = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'VoyagerRemoteApp')
@@ -327,8 +333,10 @@ class App:
         self.root = root
         self.lm = license_manager
         root.title(APP_TITLE)
-        root.geometry('1100x880')
-        root.minsize(980, 700)
+        root.geometry('1180x920')
+        root.minsize(1020, 720)
+        self._jobs = queue.Queue()
+        self._busy = 0
         self.cfg = load_config()
         self.apps = self.cfg.get('apps', [])
         self.editing = None  # index being edited
@@ -340,6 +348,85 @@ class App:
         self.update_vup_status()
         self.update_license_status()
         self.root.after(vl.RECHECK_SECONDS * 1000, self.periodic_license_check)
+        self.root.after(150, self._pump_jobs)
+
+    # -- background work (keeps the window responsive)
+    def run_bg(self, work, done=None, busy='Working...', quiet_errors=False):
+        """Run ``work()`` on a thread; call ``done(result)`` on the UI thread. Errors are shown unless quiet."""
+        self._busy += 1
+        self.status.set(busy)
+        self.root.config(cursor='watch')
+
+        def target():
+            try:
+                self._jobs.put(('done', done, work(), quiet_errors))
+            except Exception as e:  # reported on the UI thread
+                self._jobs.put(('error', busy, e, quiet_errors))
+        threading.Thread(target=target, daemon=True).start()
+
+    def progress(self, text):
+        """Thread-safe status line update."""
+        self._jobs.put(('progress', None, text, False))
+
+    def _pump_jobs(self):
+        try:
+            while True:
+                kind, cb, value, quiet = self._jobs.get_nowait()
+                if kind == 'progress':
+                    self.status.set(value)
+                    continue
+                self._busy = max(0, self._busy - 1)
+                if not self._busy:
+                    self.root.config(cursor='')
+                if kind == 'done':
+                    if self.status.get().endswith('...'):
+                        self.status.set('Ready.')
+                    if cb:
+                        try:
+                            cb(value)
+                        except Exception as e:
+                            messagebox.showerror(APP_TITLE, str(e))
+                else:
+                    msg = str(value) or value.__class__.__name__
+                    self.status.set(f'{cb.rstrip(".")} failed: {msg}')
+                    if not quiet:
+                        messagebox.showerror(APP_TITLE, msg)
+        except queue.Empty:
+            pass
+        try:
+            self.root.after(150, self._pump_jobs)
+        except tk.TclError:
+            pass
+
+    # -- repairs used by Voyager support fixes
+    def repair_programs(self):
+        for a in self.apps:
+            reg_publish(a['alias'], a['display'], a['program'], a.get('args', ''))
+        if self.cfg.get('logout_enabled', True):
+            logoff = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'logoff.exe')
+            reg_publish(LOGOUT_ALIAS, link_name(self.cfg.get('logout_name') or 'Logout'), logoff)
+
+    def repair_printing(self):
+        if vp.is_installed():
+            ok, out = vp.install(self.cfg.get('vup_default', True))
+            if not ok:
+                raise RuntimeError(out)
+        client_default = self.cfg.get('print_default', True) and not (vp.is_installed() and self.cfg.get('vup_default', True))
+        apply_print_policy(self.cfg.get('print_easy', True), self.cfg.get('print_all', True), client_default)
+        subprocess.run(['powershell.exe', '-NoProfile', '-Command', 'Restart-Service Spooler -Force'],
+                       capture_output=True, creationflags=NO_WINDOW, timeout=120)
+
+    @staticmethod
+    def extract_icon(exe_path, ico_path):
+        return extract_icon(exe_path, ico_path)
+
+    def _web_portal_sync(self):
+        """Keep the HTML5 portal's program tiles in step with the published programs."""
+        try:
+            if hasattr(self, 'web_tab') and vweb.status()['gateway']:
+                self.web_tab.update_portal(quiet=True)
+        except Exception:
+            pass
 
     # -- license
     def update_license_status(self):
@@ -475,10 +562,16 @@ class App:
         self.license_label = ttk.Label(lic, textvariable=self.license_text, font=('Segoe UI', 9, 'bold'))
         self.license_label.pack(side='left')
         ttk.Button(lic, text='License...', command=self.open_license).pack(side='left', padx=8)
-        ttk.Label(outer, text='1) Publish programs on this server   2) Generate the client installer   3) Run it on each user PC - icons appear on the desktop.',
+        self.status = tk.StringVar(value='Ready.')
+        ttk.Label(outer, textvariable=self.status, foreground='#245a24').pack(side='bottom', anchor='w', pady=(6, 0))
+        self.nb = ttk.Notebook(outer)
+        self.nb.pack(fill='both', expand=True)
+        page = ttk.Frame(self.nb, padding=8)
+        self.nb.add(page, text='Programs')
+        ttk.Label(page, text='1) Publish programs on this server   2) Generate the client installer   3) Run it on each user PC - icons appear on the desktop.',
                   foreground='#555').pack(anchor='w', pady=(0, 8))
 
-        conn = ttk.LabelFrame(outer, text='How users reach this server', padding=10)
+        conn = ttk.LabelFrame(page, text='How users reach this server', padding=10)
         conn.pack(fill='x')
         self.address = tk.StringVar(value=self.cfg['address'])
         self.port = tk.StringVar(value=self.cfg['port'])
@@ -489,7 +582,7 @@ class App:
         self._field(conn, 'Username (optional)', self.username, 1, 0, 34)
         self._field(conn, 'Package name', self.package, 1, 2, 26)
 
-        opts = ttk.Frame(outer)
+        opts = ttk.Frame(page)
         opts.pack(fill='x', pady=8)
         res = ttk.LabelFrame(opts, text='Redirect to server', padding=8)
         res.pack(side='left', fill='x', expand=True)
@@ -515,7 +608,7 @@ class App:
         ttk.Checkbutton(pr, text="User's default = default", variable=self.print_default).grid(row=2, column=0, sticky='w')
         ttk.Button(pr, text='Apply to server', command=self.apply_printing).grid(row=3, column=0, sticky='ew', pady=(4, 0))
 
-        vu = ttk.LabelFrame(outer, text=f'{vp.PRINTER_NAME}  (prints on any printer at the user PC - shows a printer choice)', padding=8)
+        vu = ttk.LabelFrame(page, text=f'{vp.PRINTER_NAME}  (prints on any printer at the user PC - shows a printer choice)', padding=8)
         vu.pack(fill='x')
         self.vup_status = tk.StringVar()
         self.vup_default = tk.BooleanVar(value=self.cfg.get('vup_default', True))
@@ -525,7 +618,7 @@ class App:
         ttk.Button(vu, text='Uninstall', command=self.uninstall_vup).pack(side='right')
         ttk.Button(vu, text='Install / Repair', command=self.install_vup).pack(side='right', padx=6)
 
-        box = ttk.LabelFrame(outer, text='Published programs', padding=8)
+        box = ttk.LabelFrame(page, text='Published programs', padding=8)
         box.pack(fill='both', expand=True)
         cols = [('display', 'Icon Name', 160), ('alias', 'Alias', 120), ('program', 'Program Path on this Server', 360),
                 ('workdir', 'Working Folder', 200), ('status', 'Status', 110)]
@@ -555,15 +648,19 @@ class App:
         ttk.Button(btns, text='New', command=self.clear_editor).pack(side='left', padx=6)
         ttk.Button(btns, text='Remove Selected', command=self.remove).pack(side='left')
 
-        bottom = ttk.Frame(outer)
+        bottom = ttk.Frame(page)
         bottom.pack(fill='x', pady=(10, 0))
         ttk.Button(bottom, text='Save Settings', command=lambda: (self.save(), self.status.set('Settings saved.'))).pack(side='left')
         ttk.Button(bottom, text='Generate Client Installer', command=self.generate).pack(side='right')
         self.sign_rdp = tk.BooleanVar(value=self.cfg.get('sign_rdp', True))
         ttk.Checkbutton(bottom, text='Sign RDP files (no "Unknown publisher" warning)',
                         variable=self.sign_rdp).pack(side='right', padx=12)
-        self.status = tk.StringVar(value='Ready.')
-        ttk.Label(outer, textvariable=self.status, foreground='#245a24').pack(anchor='w', pady=(6, 0))
+
+        vt.UsersTab(self.nb, self)
+        vt.PolicyTab(self.nb, self)
+        vt.SecurityTab(self.nb, self)
+        self.web_tab = vt.WebAccessTab(self.nb, self)
+        self.support_tab = vt.SupportTab(self.nb, self)
 
     def _field(self, parent, label, var, row, col, width):
         ttk.Label(parent, text=label).grid(row=row, column=col, sticky='w', padx=4, pady=3)
@@ -670,6 +767,7 @@ class App:
         self.refresh_tree()
         self.clear_editor()
         self.status.set(f'"{display}" published on this server as ||{alias}.')
+        self._web_portal_sync()
 
     def remove(self):
         sel = self.tree.selection()
@@ -691,6 +789,7 @@ class App:
         self.refresh_tree()
         self.clear_editor()
         self.status.set(f'"{a["display"]}" removed.')
+        self._web_portal_sync()
 
     # -- client package
     def rdp_text(self, alias, name, workdir='', args=''):

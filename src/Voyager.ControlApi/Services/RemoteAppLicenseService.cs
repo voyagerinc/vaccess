@@ -170,6 +170,14 @@ public sealed partial class RemoteAppLicenseService(
         return true;
     }
 
+    /// <summary>The server's (non-revoked) activation when its activation secret and machine id match.</summary>
+    public async Task<RemoteAppActivationEntity?> AuthenticateServerAsync(
+        Guid activationId, string? secret, string? machineId, CancellationToken ct = default)
+    {
+        var activation = await FindActivationAsync(activationId, secret, machineId, ct);
+        return activation is { Revoked: false } ? activation : null;
+    }
+
     public async Task<List<RemoteAppActivationDto>> ListAsync(Guid organizationId, CancellationToken ct = default)
     {
         var rows = await db.RemoteAppActivations

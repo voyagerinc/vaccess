@@ -117,6 +117,18 @@ the same email and it is activated on their existing company.
    After expiry, revocation or deactivation, publishing and generating stop until the license is renewed.
 6. Company admins see **Activated servers** in Licensing and can deactivate a server to free its slot.
 
+### Server Manager admin tools (TSplus-style) and Voyager support
+
+The Server Manager has these tabs: **Programs**, **Users & Sessions**, **Server Policy**, **Security**, **Web Access (HTML5)** and **Support & Updates**.
+See `voyager_build/README.md` for details.
+
+- **Updates**: publish a new build as in step 1. Servers see it under **Support & Updates > Check for updates**. The EXE is downloaded
+  from the licensing server, checked by SHA-256, swapped in after a restart, and the previous version is kept as `.bak` for rollback.
+- **Issue resolution**: a server opens a ticket (diagnostics attached, no passwords). Vendors answer in the portal (**Support** tab)
+  and can attach a *suggested fix*. The fix is chosen from a fixed list: repair programs, repair printing, restart Remote Desktop
+  Services, re-apply policies, install update, or send diagnostics. The server's administrator runs the fix with one click, and the
+  result is posted back to the ticket. Company admins see their own tickets in the portal and can open new ones.
+
 Only **platform admins** (`VOYAGER_PLATFORM_ADMIN_EMAIL` / `VOYAGER_ADMIN_EMAIL`, or, if neither is set, the Owner of the oldest
 organization) can generate/revoke licenses, publish builds, publish agent releases and run cloud updates.
 Uploaded builds are stored in the `voyager_software` Docker volume. License documents are signed with an RSA-3072 key that is

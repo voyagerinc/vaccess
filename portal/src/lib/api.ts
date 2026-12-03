@@ -343,3 +343,36 @@ export async function apiRequest<T>(
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
+
+export interface SupportMessageDto {
+  id: string;
+  author: string;
+  fromVendor: boolean;
+  body: string;
+  action?: string | null;
+  createdAt: string;
+}
+
+export interface SupportTicketDto {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  hostname: string;
+  subject: string;
+  status: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  hasDiagnostics: boolean;
+  messages: SupportMessageDto[];
+}
+
+/** Fixes Voyager support can attach to a reply; the RDP Server Manager runs them after the admin confirms. */
+export const SUPPORT_ACTION_LABELS: Record<string, string> = {
+  repair_remoteapps: "Repair published programs",
+  repair_printing: "Repair printing",
+  restart_rds: "Restart Remote Desktop Services",
+  gpupdate: "Re-apply server policies",
+  install_update: "Install the latest Server Manager",
+  send_diagnostics: "Send fresh diagnostics",
+};

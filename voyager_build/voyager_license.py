@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import winreg
 
-APP_VERSION = '1.1.0'
+APP_VERSION = '1.2.0'
 DEFAULT_SERVER = 'https://vaccess.voyager.co.in'
 CONFIG_DIR = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'VoyagerRemoteApp')
 LICENSE_FILE = os.path.join(CONFIG_DIR, 'license.dat')
@@ -343,6 +343,59 @@ class LicenseManager:
                 pass
         self._clear()
         self.state = LicenseState(False, 'This server has been deactivated.')
+
+    # -- calls to the licensing server as this activated server (support, updates)
+    def credentials(self):
+        if not self.is_activated():
+            raise LicenseError('This server is not activated. Open License... and sign in first.', 'not_activated')
+        return {'activationId': self.data['activation_id'], 'activationSecret': self.data['secret'],
+                'machineId': self.machine, 'appVersion': APP_VERSION}
+
+    def call(self, path, extra=None, timeout=30):
+        """POST to the licensing server with this server's activation credentials; returns the JSON answer."""
+        body = self.credentials()
+        body.update(extra or {})
+        _, res = self._post(self.server, path, body, timeout=timeout)
+        return res
+
+    def download_update(self, dest, expected_sha256, progress=None, timeout=60):
+        """Download the published Server Manager to ``dest`` and verify its SHA-256 (deletes it on mismatch)."""
+        url = self.server.rstrip('/') + '/api/remoteapp/update/download'
+        if not url.lower().startswith('https://') and not re.match(r'^http://(localhost|127\.0\.0\.1)[:/]', url, re.I):
+            raise LicenseError('The license server address must start with https://', 'bad_server')
+        req = urllib.request.Request(url, data=json.dumps(self.credentials()).encode('utf-8'), method='POST',
+                                     headers={'Content-Type': 'application/json',
+                                              'User-Agent': f'VoyagerRemoteAppServerManager/{APP_VERSION}'})
+        h, tmp, done = hashlib.sha256(), dest + '.part', 0
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r, open(tmp, 'wb') as f:
+                total = int(r.headers.get('Content-Length') or 0)
+                while True:
+                    chunk = r.read(1 << 16)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    h.update(chunk)
+                    done += len(chunk)
+                    if progress and total:
+                        progress(done * 100 // total)
+        except urllib.error.HTTPError as e:
+            try:
+                err = json.loads(e.read() or b'{}')
+            except Exception:
+                err = {}
+            raise LicenseError(err.get('error') or f'Download refused (HTTP {e.code}).', err.get('code', ''))
+        except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, ssl.SSLError) as e:
+            raise NetworkError(f'Cannot reach the license server ({getattr(e, "reason", e)}).')
+        if not hmac.compare_digest(h.hexdigest(), (expected_sha256 or '').lower()):
+            os.remove(tmp)
+            raise LicenseError('The downloaded update failed its SHA-256 check and was deleted.', 'bad_checksum')
+        with open(tmp, 'rb') as f:
+            if f.read(2) != b'MZ':
+                os.remove(tmp)
+                raise LicenseError('The downloaded update is not a Windows program.', 'bad_file')
+        os.replace(tmp, dest)
+        return dest
 
     def _state_from(self, payload, online):
         if not payload.get('valid'):

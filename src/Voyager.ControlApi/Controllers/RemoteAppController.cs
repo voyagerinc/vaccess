@@ -18,8 +18,13 @@ public sealed class RemoteAppController(
     RemoteAppLicenseService remoteAppLicenses,
     UserCredentialService credentialService,
     LicenseSigningService signer,
+    SoftwareStoreService softwareStore,
+    SupportTicketService supportTickets,
     AuditService auditService) : ControllerBase
 {
+    private const string ActivationInvalid =
+        "This server's activation is not recognized. Open License... and sign in again.";
+
     /// <summary>Company admin signs in from the server: binds this server to the company license.</summary>
     [HttpPost("activate")]
     [AllowAnonymous]
@@ -67,6 +72,93 @@ public sealed class RemoteAppController(
     {
         var ok = await remoteAppLicenses.DeactivateSelfAsync(request, ct);
         return ok ? NoContent() : Unauthorized(new { error = "Activation not recognized.", code = "activation_invalid" });
+    }
+
+    /// <summary>Is a newer Server Manager published? Called by the activated server.</summary>
+    [HttpPost("update/check")]
+    [AllowAnonymous]
+    public async Task<IActionResult> CheckForUpdate([FromBody] RemoteAppValidateRequest request, CancellationToken ct)
+    {
+        var activation = await remoteAppLicenses.AuthenticateServerAsync(request.ActivationId, request.ActivationSecret, request.MachineId, ct);
+        if (activation is null) return Unauthorized(new { error = ActivationInvalid, code = "activation_invalid" });
+
+        var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        var available = pkg is not null && IsNewer(pkg.Version, request.AppVersion);
+        return Ok(new RemoteAppUpdateInfoDto(available, pkg?.Version, request.AppVersion, pkg?.SizeBytes ?? 0, pkg?.Sha256, pkg?.UpdatedAt));
+    }
+
+    /// <summary>Downloads the published Server Manager to an activated server with a usable RDP license.</summary>
+    [HttpPost("update/download")]
+    [AllowAnonymous]
+    public async Task<IActionResult> DownloadUpdate([FromBody] RemoteAppValidateRequest request, CancellationToken ct)
+    {
+        var activation = await remoteAppLicenses.AuthenticateServerAsync(request.ActivationId, request.ActivationSecret, request.MachineId, ct);
+        if (activation is null) return Unauthorized(new { error = ActivationInvalid, code = "activation_invalid" });
+        var (usable, reason, _) = await remoteAppLicenses.CheckOrganizationAsync(activation.OrganizationId, ct);
+        if (!usable) return StatusCode(StatusCodes.Status403Forbidden, new { error = reason, code = "license_invalid" });
+
+        var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        if (pkg is null) return NotFound(new { error = "No Server Manager update has been published yet." });
+
+        await auditService.LogAuditAsync(
+            activation.OrganizationId, activation.ActivatedByEmail, "SoftwareUpdated", "RemoteAppActivation", activation.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Server '{activation.Hostname}' downloaded Server Manager {pkg.Version} (from {request.AppVersion}).", ct);
+        Response.Headers["X-Content-SHA256"] = pkg.Sha256;
+        Response.Headers["X-Version"] = pkg.Version ?? string.Empty;
+        return PhysicalFile(pkg.FilePath, "application/octet-stream", SoftwareStoreService.RemoteAppServerManager);
+    }
+
+    /// <summary>The server opens a support ticket (works even when the license has expired).</summary>
+    [HttpPost("support/tickets")]
+    [AllowAnonymous]
+    public async Task<IActionResult> OpenTicket([FromBody] RemoteAppTicketCreateRequest request, CancellationToken ct)
+    {
+        var activation = await remoteAppLicenses.AuthenticateServerAsync(request.ActivationId, request.ActivationSecret, request.MachineId, ct);
+        if (activation is null) return Unauthorized(new { error = ActivationInvalid, code = "activation_invalid" });
+        if (string.IsNullOrWhiteSpace(request.Subject) || string.IsNullOrWhiteSpace(request.Message))
+            return BadRequest(new { error = "Subject and message are required." });
+
+        var ticket = await supportTickets.CreateAsync(
+            activation.OrganizationId, activation.Id, activation.Hostname, activation.ActivatedByEmail,
+            $"{activation.Hostname} (server)", request.Subject, request.Message, request.Diagnostics, ct);
+        await auditService.LogAuditAsync(
+            activation.OrganizationId, activation.ActivatedByEmail, "SupportTicketOpened", "SupportTicket", ticket.Id.ToString(),
+            "Success", HttpContext.GetClientIp(), $"Server '{activation.Hostname}' opened support ticket '{ticket.Subject}'.", ct);
+        return Ok(new { id = ticket.Id });
+    }
+
+    /// <summary>The company's tickets with Voyager's answers and suggested fixes.</summary>
+    [HttpPost("support/tickets/list")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ListTickets([FromBody] RemoteAppValidateRequest request, CancellationToken ct)
+    {
+        var activation = await remoteAppLicenses.AuthenticateServerAsync(request.ActivationId, request.ActivationSecret, request.MachineId, ct);
+        if (activation is null) return Unauthorized(new { error = ActivationInvalid, code = "activation_invalid" });
+        return Ok(await supportTickets.ListAsync(activation.OrganizationId, ct));
+    }
+
+    /// <summary>The server answers a ticket (for example the result of a suggested fix, or new diagnostics).</summary>
+    [HttpPost("support/tickets/{ticketId:guid}/messages")]
+    [AllowAnonymous]
+    public async Task<IActionResult> AddTicketMessage(Guid ticketId, [FromBody] RemoteAppTicketMessageRequest request, CancellationToken ct)
+    {
+        var activation = await remoteAppLicenses.AuthenticateServerAsync(request.ActivationId, request.ActivationSecret, request.MachineId, ct);
+        if (activation is null) return Unauthorized(new { error = ActivationInvalid, code = "activation_invalid" });
+        var ticket = await supportTickets.FindAsync(ticketId, ct);
+        if (ticket is null || ticket.OrganizationId != activation.OrganizationId) return NotFound();
+        if (string.IsNullOrWhiteSpace(request.Message)) return BadRequest(new { error = "Message is required." });
+
+        await supportTickets.AddMessageAsync(ticket, $"{activation.Hostname} (server)", false, request.Message, null, request.Diagnostics, false, ct);
+        return NoContent();
+    }
+
+    private static bool IsNewer(string? published, string? current)
+    {
+        if (string.IsNullOrWhiteSpace(published)) return false;
+        if (string.IsNullOrWhiteSpace(current)) return true;
+        return Version.TryParse(published.Trim().TrimStart('v', 'V'), out var p) && Version.TryParse(current.Trim().TrimStart('v', 'V'), out var c)
+            ? p > c
+            : !string.Equals(published.Trim(), current.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     [HttpGet("public-key")]

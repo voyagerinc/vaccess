@@ -94,6 +94,31 @@ public static class SchemaUpgrader
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS "IX_RemoteAppLicenses_OrganizationId" ON "RemoteAppLicenses" ("OrganizationId");
 
+                CREATE TABLE IF NOT EXISTS "SupportTickets" (
+                    "Id" uuid NOT NULL PRIMARY KEY,
+                    "OrganizationId" uuid NOT NULL,
+                    "ActivationId" uuid NULL,
+                    "Hostname" text NOT NULL,
+                    "Subject" text NOT NULL,
+                    "Status" text NOT NULL,
+                    "CreatedByEmail" text NOT NULL,
+                    "Diagnostics" text NOT NULL,
+                    "CreatedAt" timestamp with time zone NOT NULL,
+                    "UpdatedAt" timestamp with time zone NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_SupportTickets_OrganizationId" ON "SupportTickets" ("OrganizationId");
+
+                CREATE TABLE IF NOT EXISTS "SupportMessages" (
+                    "Id" uuid NOT NULL PRIMARY KEY,
+                    "TicketId" uuid NOT NULL,
+                    "Author" text NOT NULL,
+                    "FromVendor" boolean NOT NULL,
+                    "Body" text NOT NULL,
+                    "Action" text NULL,
+                    "CreatedAt" timestamp with time zone NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_SupportMessages_TicketId" ON "SupportMessages" ("TicketId");
+
                 ALTER TABLE "IssuedLicenses" ADD COLUMN IF NOT EXISTS "Product" integer NOT NULL DEFAULT 0;
 
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateRequested" boolean NOT NULL DEFAULT false;
@@ -148,6 +173,31 @@ public static class SchemaUpgrader
                     "MaskedKey" TEXT NOT NULL
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS "IX_RemoteAppLicenses_OrganizationId" ON "RemoteAppLicenses" ("OrganizationId");
+
+                CREATE TABLE IF NOT EXISTS "SupportTickets" (
+                    "Id" TEXT NOT NULL PRIMARY KEY,
+                    "OrganizationId" TEXT NOT NULL,
+                    "ActivationId" TEXT NULL,
+                    "Hostname" TEXT NOT NULL,
+                    "Subject" TEXT NOT NULL,
+                    "Status" TEXT NOT NULL,
+                    "CreatedByEmail" TEXT NOT NULL,
+                    "Diagnostics" TEXT NOT NULL,
+                    "CreatedAt" INTEGER NOT NULL,
+                    "UpdatedAt" INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_SupportTickets_OrganizationId" ON "SupportTickets" ("OrganizationId");
+
+                CREATE TABLE IF NOT EXISTS "SupportMessages" (
+                    "Id" TEXT NOT NULL PRIMARY KEY,
+                    "TicketId" TEXT NOT NULL,
+                    "Author" TEXT NOT NULL,
+                    "FromVendor" INTEGER NOT NULL,
+                    "Body" TEXT NOT NULL,
+                    "Action" TEXT NULL,
+                    "CreatedAt" INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_SupportMessages_TicketId" ON "SupportMessages" ("TicketId");
                 """, ct);
 
             await EnsureSqliteColumnAsync(db, "IssuedLicenses", "Product", "INTEGER NOT NULL DEFAULT 0", ct);

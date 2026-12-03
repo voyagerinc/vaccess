@@ -520,3 +520,76 @@ public sealed record AgentEnrollCommand(
     string? DisplayName,
     List<string>? Tags
 );
+
+// ---------------------------------------------------------------- RDP Server Manager: updates & support
+public sealed record RemoteAppUpdateInfoDto(
+    bool UpdateAvailable,
+    string? LatestVersion,
+    string? CurrentVersion,
+    long SizeBytes,
+    string? Sha256,
+    DateTimeOffset? PublishedAt
+);
+
+/// <summary>Sent by an activated server (authenticated with its activation secret).</summary>
+public sealed record RemoteAppTicketCreateRequest(
+    Guid ActivationId,
+    string ActivationSecret,
+    string MachineId,
+    string? AppVersion,
+    string Subject,
+    string Message,
+    string? Diagnostics
+);
+
+public sealed record RemoteAppTicketMessageRequest(
+    Guid ActivationId,
+    string ActivationSecret,
+    string MachineId,
+    string? AppVersion,
+    string Message,
+    string? Diagnostics
+);
+
+public sealed record SupportMessageDto(Guid Id, string Author, bool FromVendor, string Body, string? Action, DateTimeOffset CreatedAt);
+
+public sealed record SupportTicketDto(
+    Guid Id,
+    Guid OrganizationId,
+    string OrganizationName,
+    string Hostname,
+    string Subject,
+    string Status,
+    string CreatedByEmail,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    bool HasDiagnostics,
+    List<SupportMessageDto> Messages
+);
+
+public sealed record SupportTicketCreateRequest(string Subject, string Message);
+
+public sealed record SupportReplyRequest(string Message, string? Action = null, bool Close = false);
+
+public sealed record SupportStatusRequest(string Status);
+
+public static class SupportTicketStatus
+{
+    public const string Open = "Open";
+    public const string Answered = "Answered";
+    public const string Closed = "Closed";
+}
+
+/// <summary>Fixes Voyager support may suggest; the RDP Server Manager runs them only after the local admin confirms.</summary>
+public static class SupportActions
+{
+    public const string RepairRemoteApps = "repair_remoteapps";
+    public const string RepairPrinting = "repair_printing";
+    public const string RestartRemoteDesktop = "restart_rds";
+    public const string RefreshPolicy = "gpupdate";
+    public const string InstallUpdate = "install_update";
+    public const string SendDiagnostics = "send_diagnostics";
+
+    public static readonly string[] All =
+        [RepairRemoteApps, RepairPrinting, RestartRemoteDesktop, RefreshPolicy, InstallUpdate, SendDiagnostics];
+}

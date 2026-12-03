@@ -20,6 +20,7 @@ import {
   Copy,
   Trash2,
   Upload,
+  LifeBuoy,
 } from "lucide-react";
 import {
   API_BASE,
@@ -41,6 +42,8 @@ import {
   RemoteAppLicenseDto,
   SoftwarePackageDto,
   LICENSE_PRODUCT_LABELS,
+  SUPPORT_ACTION_LABELS,
+  SupportTicketDto,
   hasVpnLicense,
   downloadAuthenticated,
   uploadAuthenticated,
@@ -58,6 +61,7 @@ type TabKey =
   | "policies"
   | "licensing"
   | "audit"
+  | "support"
   | "system";
 
 export default function VoyagerAdminPortal() {
@@ -144,6 +148,15 @@ export default function VoyagerAdminPortal() {
 
   // Vendor vs. company admin, RemoteApp Server Manager software & activations
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [tickets, setTickets] = useState<SupportTicketDto[]>([]);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [supportFilter, setSupportFilter] = useState("Open");
+  const [supportReply, setSupportReply] = useState("");
+  const [supportAction, setSupportAction] = useState("");
+  const [supportClose, setSupportClose] = useState(false);
+  const [newTicketSubject, setNewTicketSubject] = useState("");
+  const [newTicketMessage, setNewTicketMessage] = useState("");
+  const selectedTicket = tickets.find((t) => t.id === selectedTicketId) ?? null;
   const [serverManagerInfo, setServerManagerInfo] = useState<SoftwarePackageDto | null>(null);
   const [remoteActivations, setRemoteActivations] = useState<RemoteAppActivationDto[]>([]);
   const [downloadingServerManager, setDownloadingServerManager] = useState(false);
@@ -221,6 +234,12 @@ export default function VoyagerAdminPortal() {
         );
       } catch {
         setServerManagerInfo(null);
+      }
+
+      try {
+        setTickets(await apiRequest<SupportTicketDto[]>("/api/support/tickets", {}, token));
+      } catch {
+        setTickets([]);
       }
 
       try {
@@ -466,6 +485,64 @@ export default function VoyagerAdminPortal() {
       await loadDashboardData();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Action failed");
+    }
+  }
+
+  async function handleSupportReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedTicketId) return;
+    setError(null);
+    try {
+      await apiRequest(
+        `/api/support/tickets/${selectedTicketId}/reply`,
+        {
+          method: "POST",
+          body: JSON.stringify({ message: supportReply, action: supportAction || null, close: supportClose }),
+        },
+        token
+      );
+      setSupportReply("");
+      setSupportAction("");
+      setSupportClose(false);
+      setNotice("Reply sent.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to send reply");
+    }
+  }
+
+  async function handleTicketStatus(status: string) {
+    if (!selectedTicketId) return;
+    setError(null);
+    try {
+      await apiRequest(
+        `/api/support/tickets/${selectedTicketId}/status`,
+        { method: "POST", body: JSON.stringify({ status }) },
+        token
+      );
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update ticket");
+    }
+  }
+
+  async function handleCreateTicket(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const created = await apiRequest<SupportTicketDto>(
+        "/api/support/tickets",
+        { method: "POST", body: JSON.stringify({ subject: newTicketSubject, message: newTicketMessage }) },
+        token
+      );
+      setNewTicketSubject("");
+      setNewTicketMessage("");
+      setSupportFilter("Open");
+      setSelectedTicketId(created.id);
+      setNotice("Ticket opened. Voyager support will answer here.");
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to open ticket");
     }
   }
 
@@ -879,6 +956,7 @@ export default function VoyagerAdminPortal() {
                 ["policies", "Access Policies", Lock],
                 ["licensing", "Licensing", KeyRound],
                 ["audit", "Audit & Logs", FileText],
+                ["support", "Support", LifeBuoy],
                 ["system", "System & Relays", Server],
               ] as [TabKey, string, React.ElementType][]
             ).map(([key, label, Icon]) => (
@@ -2170,6 +2248,197 @@ export default function VoyagerAdminPortal() {
         )}
 
         {/* AUDIT TAB */}
+        {/* SUPPORT TAB */}
+        {tab === "support" && (
+          <div className="space-y-6">
+            {!isPlatformAdmin && (
+              <form
+                onSubmit={handleCreateTicket}
+                className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3 max-w-4xl"
+              >
+                <h3 className="font-semibold text-base">Ask Voyager for help</h3>
+                <p className="text-xs text-slate-400">
+                  Tickets can also be opened from the RDP Server Manager (Support &amp; Updates tab), which attaches the
+                  server&apos;s diagnostics automatically.
+                </p>
+                <input
+                  value={newTicketSubject}
+                  onChange={(e) => setNewTicketSubject(e.target.value)}
+                  placeholder="Subject"
+                  maxLength={200}
+                  required
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+                <textarea
+                  value={newTicketMessage}
+                  onChange={(e) => setNewTicketMessage(e.target.value)}
+                  placeholder="What is happening? Which server, which users, since when?"
+                  required
+                  rows={3}
+                  className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+                <button type="submit" className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white">
+                  Open ticket
+                </button>
+              </form>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+                <div className="flex gap-1.5 text-xs flex-wrap">
+                  {["Open", "Answered", "Closed", "All"].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setSupportFilter(f)}
+                      className={`rounded px-2.5 py-1 border ${
+                        supportFilter === f
+                          ? "border-sky-500 bg-sky-600/20 text-sky-300"
+                          : "border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      {f} ({f === "All" ? tickets.length : tickets.filter((t) => t.status === f).length})
+                    </button>
+                  ))}
+                </div>
+                {tickets.filter((t) => supportFilter === "All" || t.status === supportFilter).length === 0 ? (
+                  <div className="text-xs text-slate-500">No tickets.</div>
+                ) : (
+                  tickets
+                    .filter((t) => supportFilter === "All" || t.status === supportFilter)
+                    .map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedTicketId(t.id)}
+                        className={`w-full text-left rounded-lg border p-3 text-xs ${
+                          selectedTicketId === t.id ? "border-sky-500 bg-sky-600/10" : "border-slate-800 hover:border-slate-600"
+                        }`}
+                      >
+                        <div className="flex justify-between gap-2">
+                          <span className="font-semibold text-slate-100 truncate">{t.subject}</span>
+                          <span
+                            className={
+                              t.status === "Open"
+                                ? "text-amber-400"
+                                : t.status === "Answered"
+                                ? "text-emerald-400"
+                                : "text-slate-500"
+                            }
+                          >
+                            {t.status}
+                          </span>
+                        </div>
+                        <div className="text-slate-400 mt-1">
+                          {isPlatformAdmin ? `${t.organizationName} · ` : ""}
+                          {t.hostname} · {new Date(t.updatedAt).toLocaleString()}
+                        </div>
+                      </button>
+                    ))
+                )}
+              </div>
+
+              <div className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+                {!selectedTicket ? (
+                  <div className="text-sm text-slate-500">Select a ticket.</div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-base">{selectedTicket.subject}</h3>
+                        <div className="text-xs text-slate-400">
+                          {selectedTicket.organizationName} · {selectedTicket.hostname} · opened by{" "}
+                          {selectedTicket.createdByEmail} · {new Date(selectedTicket.createdAt).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="flex gap-2 text-xs">
+                        {selectedTicket.hasDiagnostics && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              token &&
+                              downloadAuthenticated(
+                                `/api/support/tickets/${selectedTicket.id}/diagnostics`,
+                                token,
+                                `diagnostics-${selectedTicket.hostname}.txt`
+                              ).catch((err) => setError(err instanceof Error ? err.message : "Download failed"))
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-slate-700 px-2.5 py-1.5 text-slate-200"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Diagnostics
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleTicketStatus(selectedTicket.status === "Closed" ? "Open" : "Closed")}
+                          className="rounded border border-slate-700 px-2.5 py-1.5 text-slate-200"
+                        >
+                          {selectedTicket.status === "Closed" ? "Reopen" : "Close ticket"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                      {selectedTicket.messages.map((m) => (
+                        <div
+                          key={m.id}
+                          className={`rounded-lg p-3 text-sm ${
+                            m.fromVendor ? "bg-sky-600/10 border border-sky-500/30" : "bg-slate-950 border border-slate-800"
+                          }`}
+                        >
+                          <div className="text-xs text-slate-400 mb-1">
+                            {m.author} · {new Date(m.createdAt).toLocaleString()}
+                          </div>
+                          <div className="whitespace-pre-wrap text-slate-100">{m.body}</div>
+                          {m.action && (
+                            <div className="mt-2 text-xs text-emerald-300">
+                              Suggested fix: <strong>{SUPPORT_ACTION_LABELS[m.action] ?? m.action}</strong>
+                              {!isPlatformAdmin && " – run it from Support & Updates in the RDP Server Manager."}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <form onSubmit={handleSupportReply} className="space-y-2">
+                      <textarea
+                        value={supportReply}
+                        onChange={(e) => setSupportReply(e.target.value)}
+                        placeholder="Write a reply"
+                        rows={3}
+                        className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                      />
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        {isPlatformAdmin && (
+                          <select
+                            value={supportAction}
+                            onChange={(e) => setSupportAction(e.target.value)}
+                            className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5"
+                          >
+                            <option value="">No suggested fix</option>
+                            {Object.entries(SUPPORT_ACTION_LABELS).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                Suggest fix: {v}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <label className="inline-flex items-center gap-1.5 text-slate-300">
+                          <input type="checkbox" checked={supportClose} onChange={(e) => setSupportClose(e.target.checked)} />
+                          Close after sending
+                        </label>
+                        <button type="submit" className="rounded-lg bg-sky-600 px-4 py-2 font-semibold text-white">
+                          Send
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {tab === "audit" && (
           <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
             <table className="w-full text-left text-xs">

@@ -480,6 +480,103 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         Assert.Equal(LicenseStatus.Active, (await company.GetFromJsonAsync<LicenseDto>("/api/licenses/current"))!.Status);
     }
 
+    [Fact]
+    public async Task RdpServerManager_SelfUpdateAndSupportTicketsWithSuggestedFix()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+        using (var form = new MultipartFormDataContent())
+        {
+            form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes("MZ-update-1.2.0")), "file", "Voyager_RemoteApp_Server_Manager.exe");
+            form.Add(new StringContent("1.2.0"), "version");
+            (await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form)).EnsureSuccessStatusCode();
+        }
+
+        async Task<(string Email, string Password)> NewRdpCompany(string name)
+        {
+            var email = $"sup_{Guid.NewGuid():N}@company.test";
+            var issued = await (await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+                name, email, LicensePlan.Business, 2, 30, 72, false, null,
+                CreateCompanyAccount: true, Product: LicenseProduct.RemoteAppRdp))).Content.ReadFromJsonAsync<IssuedLicenseDto>();
+            return (email, issued!.InitialAdminPassword!);
+        }
+
+        var (adminEmail, adminPassword) = await NewRdpCompany("Support Co");
+        var server = factory.CreateClient();
+        var machine = new string('d', 64);
+        var act = await (await server.PostAsJsonAsync("/api/remoteapp/activate",
+            new RemoteAppActivateRequest(adminEmail, adminPassword, null, machine, "RDS-SUP", "1.1.0")))
+            .Content.ReadFromJsonAsync<RemoteAppActivateResponse>();
+        var creds = new RemoteAppValidateRequest(act!.ActivationId, act.ActivationSecret, machine, "1.1.0");
+
+        // Update: newer version offered, downloads with matching SHA-256; wrong secret refused
+        var upd = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", creds)).Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>();
+        Assert.True(upd!.UpdateAvailable);
+        Assert.Equal("1.2.0", upd.LatestVersion);
+        var current = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", creds with { AppVersion = "1.2.0" }))
+            .Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>();
+        Assert.False(current!.UpdateAvailable);
+        var dl = await server.PostAsJsonAsync("/api/remoteapp/update/download", creds);
+        dl.EnsureSuccessStatusCode();
+        var bytes = await dl.Content.ReadAsByteArrayAsync();
+        Assert.Equal("MZ-update-1.2.0", Encoding.ASCII.GetString(bytes));
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), upd.Sha256!.ToLowerInvariant());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await server.PostAsJsonAsync("/api/remoteapp/update/download",
+            creds with { ActivationSecret = "wrong" })).StatusCode);
+
+        // Server opens a ticket with diagnostics
+        var open = await server.PostAsJsonAsync("/api/remoteapp/support/tickets", new RemoteAppTicketCreateRequest(
+            act.ActivationId, act.ActivationSecret, machine, "1.1.0", "Printing fails", "Users cannot print.", "OS: Windows Server 2022"));
+        open.EnsureSuccessStatusCode();
+
+        // Vendor sees it and answers with a suggested fix; an unknown fix is refused
+        var all = await vendor.GetFromJsonAsync<List<SupportTicketDto>>("/api/support/tickets");
+        var ticket = all!.Single(t => t.Subject == "Printing fails" && t.Hostname == "RDS-SUP");
+        Assert.True(ticket.HasDiagnostics);
+        Assert.Equal("Support Co", ticket.OrganizationName);
+        Assert.Equal(HttpStatusCode.BadRequest, (await vendor.PostAsJsonAsync($"/api/support/tickets/{ticket.Id}/reply",
+            new SupportReplyRequest("x", "format_c_drive"))).StatusCode);
+        (await vendor.PostAsJsonAsync($"/api/support/tickets/{ticket.Id}/reply",
+            new SupportReplyRequest("Please run the printing repair.", SupportActions.RepairPrinting))).EnsureSuccessStatusCode();
+        var diag = await vendor.GetStringAsync($"/api/support/tickets/{ticket.Id}/diagnostics");
+        Assert.Contains("Windows Server 2022", diag);
+
+        // Server sees the answer + fix, reports back
+        var serverView = await (await server.PostAsJsonAsync("/api/remoteapp/support/tickets/list", creds))
+            .Content.ReadFromJsonAsync<List<SupportTicketDto>>();
+        var answered = serverView!.Single(t => t.Id == ticket.Id);
+        Assert.Equal(SupportTicketStatus.Answered, answered.Status);
+        Assert.Equal(SupportActions.RepairPrinting, answered.Messages.Last().Action);
+        Assert.True(answered.Messages.Last().FromVendor);
+        (await server.PostAsJsonAsync($"/api/remoteapp/support/tickets/{ticket.Id}/messages", new RemoteAppTicketMessageRequest(
+            act.ActivationId, act.ActivationSecret, machine, "1.1.0", "Fix applied: OK", null))).EnsureSuccessStatusCode();
+
+        // Company admin sees it in the portal; another company sees nothing and cannot reply
+        var company = factory.CreateClient();
+        var login = await (await company.PostAsJsonAsync("/api/auth/login", new LoginRequest(adminEmail, adminPassword, null)))
+            .Content.ReadFromJsonAsync<AuthResponse>();
+        company.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
+        var mine = await company.GetFromJsonAsync<List<SupportTicketDto>>("/api/support/tickets");
+        Assert.Equal(SupportTicketStatus.Open, mine!.Single(t => t.Id == ticket.Id).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await company.PostAsJsonAsync($"/api/support/tickets/{ticket.Id}/reply",
+            new SupportReplyRequest("hi", SupportActions.RestartRemoteDesktop))).StatusCode);
+
+        var (otherEmail, otherPassword) = await NewRdpCompany("Other Co");
+        var other = factory.CreateClient();
+        var otherLogin = await (await other.PostAsJsonAsync("/api/auth/login", new LoginRequest(otherEmail, otherPassword, null)))
+            .Content.ReadFromJsonAsync<AuthResponse>();
+        other.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherLogin!.AccessToken);
+        Assert.DoesNotContain((await other.GetFromJsonAsync<List<SupportTicketDto>>("/api/support/tickets"))!, t => t.Id == ticket.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync($"/api/support/tickets/{ticket.Id}/reply",
+            new SupportReplyRequest("sneaky"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/support/tickets/{ticket.Id}/diagnostics")).StatusCode);
+
+        // Company admin closes it from the portal
+        (await company.PostAsJsonAsync($"/api/support/tickets/{ticket.Id}/status", new SupportStatusRequest("Closed"))).EnsureSuccessStatusCode();
+        Assert.Equal(SupportTicketStatus.Closed,
+            (await company.GetFromJsonAsync<List<SupportTicketDto>>("/api/support/tickets"))!.Single(t => t.Id == ticket.Id).Status);
+    }
+
     private static bool VerifyLicenseSignature(LicensePublicKeyDto key, SignedLicenseDocument doc)
     {
         using var rsa = RSA.Create();

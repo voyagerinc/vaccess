@@ -50,6 +50,22 @@ and it allows offline use for the license's grace hours (default 72). See `voyag
 
 Settings are saved in `C:\ProgramData\VoyagerRemoteApp\server_config.json`. Programs already published on the server are listed automatically.
 
+### Admin tabs (users, policy, security, HTML5, support)
+Changes made in any of these tabs require a valid license. Some features need Windows Server: the session list, web access, and
+more than 2 simultaneous users.
+
+| Tab | What it does |
+|---|---|
+| **Users & Sessions** | Create local Windows users (with or without Remote Desktop access, optional *must change password*), reset passwords, enable or disable users, allow or deny Remote Desktop, set **working hours** (`net user /times`, optional forced log-off when the hours end), and delete users. Connected sessions can be messaged, disconnected or logged off. |
+| **Server Policy** | Remote Desktop policies (`HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services`): idle, disconnected and maximum session time limits, RemoteApp log-off delay, maximum connections, one session per user, blocking of clipboard, drive, printer, COM/LPT, microphone and PnP redirection, NLA/TLS/high encryption, always prompt for password, and no wallpaper. **Recommended settings** fills in sensible values. **Session lockdown** applies only to non-administrators, as a local GPO stored in `GroupPolicyUsers\S-1-5-32-545`: it hides Control Panel, removes Run, and disables Task Manager, the registry editor and the Command Prompt. It also hides drive C: and removes Shut down. |
+| **Security** | Account lockout and password rules (length, expiry, complexity). The **brute-force defender** is a scheduled task *Voyager RDP Defender* that runs as SYSTEM every 2 minutes. It reads failed sign-ins (event 4625) and blocks attacking IPs with firewall rules *Voyager Block &lt;ip&gt;*. Blocks expire after the hours you set and can be unblocked manually; you can also list IPs that are never blocked. This tab can also **change the RDP port**, which updates the firewall rules too. |
+| **Web Access (HTML5)** | One click installs IIS plus the open-source [Myrtille](https://github.com/myrtille-rdp/myrtille) 2.9.2 HTML5 gateway (Apache-2.0; the MSI's SHA-256 is pinned in `voyager_webaccess.py`) and opens port 443. Users browse to `https://<address>/voyager/`, sign in with their Windows user and click a program tile. The tiles follow the published programs automatically. The gateway starts with a self-signed certificate, so bind a real certificate in IIS to avoid browser warnings. |
+| **Support & Updates** | Check for and install updates from the licensing server: the download is checked by SHA-256, the EXE is swapped after a restart, and **Roll back** restores the `.bak` copy. This tab also has repair tools, diagnostics, and tickets to Voyager support. When support attaches a suggested fix, **Run suggested fix** runs it after you confirm and reports the result to the ticket. |
+
+All PowerShell commands receive user input through environment variables, never through string concatenation.
+Modules: `voyager_users.py`, `voyager_policy.py`, `voyager_security.py`, `voyager_webaccess.py`, `voyager_support.py`,
+`voyager_tabs.py` (UI) and `voyager_sys.py`.
+
 ### Voyager Universal Printer (print on any printer at the user's PC)
 In the Server Manager: **Voyager Universal Printer → Install / Repair**, then **Generate Client Installer** and reinstall the client on user PCs.
 
