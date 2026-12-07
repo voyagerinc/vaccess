@@ -695,16 +695,23 @@ class SupportTab:
         def done(info):
             self.update_info = info
             if info.get('updateAvailable'):
+                notes = f"  -  {info['releaseNotes']}" if info.get('releaseNotes') else ''
                 self.upd_text.set(f"Installed version: {vl.APP_VERSION}   ->   new version {info.get('latestVersion')} available "
-                                  f"({(info.get('sizeBytes') or 0) // (1024 * 1024)} MB)")
+                                  f"({(info.get('sizeBytes') or 0) // (1024 * 1024)} MB){notes}")
                 self.install_btn.configure(state='normal')
+                if info.get('updateRequested') and not getattr(self, '_auto_installing', False) and vsup.current_exe():
+                    # The company admin started this update from the portal: install without asking.
+                    sha = info.get('sha256') or ''
+                    if vsup.should_attempt(info.get('latestVersion'), sha):
+                        self._auto_installing = True
+                        self.install_update(requested=True)
             else:
                 self.upd_text.set(f'Installed version: {vl.APP_VERSION} (up to date)')
                 self.install_btn.configure(state='disabled')
         self.app.run_bg(lambda: self.app.lm.call('/api/remoteapp/update/check'), done, 'Checking for updates...',
                         quiet_errors=quiet)
 
-    def install_update(self):
+    def install_update(self, requested=False):
         info = self.update_info or {}
         if not info.get('updateAvailable'):
             self.check_update()
@@ -712,8 +719,10 @@ class SupportTab:
         if not vsup.current_exe():
             messagebox.showinfo('Update', 'Updates install into the built EXE only (this is a development run).')
             return
-        if not messagebox.askyesno('Update', f"Install Server Manager {info.get('latestVersion')}?\n\nThe program closes, updates itself and "
-                                   'starts again. Published programs and users keep working.'):
+        if requested:
+            self.app.status.set(f"Your administrator started the update to {info.get('latestVersion')}. Installing - the program restarts.")
+        elif not messagebox.askyesno('Update', f"Install Server Manager {info.get('latestVersion')}?\n\nThe program closes, updates itself and "
+                                     'starts again. Published programs and users keep working.'):
             return
         os.makedirs(vsup.UPDATE_DIR, exist_ok=True)
         dest = os.path.join(vsup.UPDATE_DIR, f"Voyager_RemoteApp_Server_Manager_{info.get('latestVersion')}.exe")

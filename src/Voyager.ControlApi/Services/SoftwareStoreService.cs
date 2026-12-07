@@ -19,6 +19,9 @@ public sealed class SoftwareStoreService(IWebHostEnvironment env, IOptions<Voyag
 
     private sealed record Metadata(string? Version, string Sha256, long SizeBytes, DateTimeOffset UpdatedAt, string UploadedBy);
 
+    /// <summary>One entry of a program's release history (stored next to the build as {file}.history.json).</summary>
+    public sealed record ReleaseInfo(string Version, string Sha256, long SizeBytes, string? Notes, string PublishedBy, DateTimeOffset PublishedAt);
+
     private string StoreDir => string.IsNullOrWhiteSpace(options.Value.SoftwareStorePath)
         ? Path.Combine(env.ContentRootPath, "App_Data", "software")
         : options.Value.SoftwareStorePath!;
@@ -46,7 +49,32 @@ public sealed class SoftwareStoreService(IWebHostEnvironment env, IOptions<Voyag
         return null;
     }
 
-    public async Task<PackageInfo> SaveAsync(string fileName, Stream content, string? version, string uploadedBy, CancellationToken ct = default)
+    /// <summary>Published builds, newest first. Builds published before history was kept appear as one entry.</summary>
+    public async Task<List<ReleaseInfo>> HistoryAsync(string fileName, CancellationToken ct = default)
+    {
+        var path = Path.Combine(StoreDir, fileName + ".history.json");
+        List<ReleaseInfo> list = [];
+        if (File.Exists(path))
+        {
+            try { list = JsonSerializer.Deserialize<List<ReleaseInfo>>(await File.ReadAllTextAsync(path, ct), JsonOpts) ?? []; }
+            catch (JsonException) { list = []; }
+        }
+        if (list.Count == 0)
+        {
+            var current = Path.Combine(StoreDir, fileName);
+            var meta = File.Exists(current) ? await ReadMetadataAsync(current, ct) : null;
+            if (meta?.Version is not null)
+                list.Add(new ReleaseInfo(meta.Version, meta.Sha256, meta.SizeBytes, null, meta.UploadedBy, meta.UpdatedAt));
+        }
+        return list.OrderByDescending(r => r.PublishedAt).ToList();
+    }
+
+    /// <summary>
+    /// Saves a new build. <paramref name="validate"/> runs on the uploaded file before it replaces the
+    /// published one and returns an error message to reject it.
+    /// </summary>
+    public async Task<PackageInfo> SaveAsync(string fileName, Stream content, string? version, string uploadedBy, CancellationToken ct = default,
+        string? notes = null, Func<string, string?>? validate = null)
     {
         Directory.CreateDirectory(StoreDir);
         var target = Path.Combine(StoreDir, fileName);
@@ -68,10 +96,50 @@ public sealed class SoftwareStoreService(IWebHostEnvironment env, IOptions<Voyag
             sha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
         }
 
+        var problem = validate?.Invoke(temp);
+        if (problem is not null)
+        {
+            File.Delete(temp);
+            throw new InvalidOperationException(problem);
+        }
+
+        var history = await HistoryAsync(fileName, ct);
         File.Move(temp, target, overwrite: true);
         var meta = new Metadata(string.IsNullOrWhiteSpace(version) ? null : version.Trim(), sha, size, DateTimeOffset.UtcNow, uploadedBy);
         await File.WriteAllTextAsync(target + ".json", JsonSerializer.Serialize(meta, JsonOpts), ct);
+        if (meta.Version is not null)
+        {
+            history.Insert(0, new ReleaseInfo(meta.Version, sha, size, string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(), uploadedBy, meta.UpdatedAt));
+            await File.WriteAllTextAsync(target + ".history.json", JsonSerializer.Serialize(history.Take(50).ToList(), JsonOpts), ct);
+        }
         return new PackageInfo(target, meta.Version, size, sha, meta.UpdatedAt);
+    }
+
+    /// <summary>
+    /// The "ProductVersion" (else "FileVersion") string from a Windows EXE's version resource, or null when the
+    /// EXE has none. Reads the raw bytes, so it works on Linux too.
+    /// </summary>
+    public static string? ReadExeVersion(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        foreach (var key in new[] { "ProductVersion", "FileVersion" })
+        {
+            var pattern = System.Text.Encoding.Unicode.GetBytes(key + "\0");
+            var at = bytes.AsSpan().LastIndexOf(pattern);
+            if (at < 0) continue;
+            var i = at + pattern.Length;
+            while (i + 1 < bytes.Length && bytes[i] == 0 && bytes[i + 1] == 0) i += 2;   // padding to the value
+            var sb = new System.Text.StringBuilder();
+            for (; i + 1 < bytes.Length && sb.Length < 40; i += 2)
+            {
+                var c = (char)(bytes[i] | (bytes[i + 1] << 8));
+                if (c == '\0') break;
+                sb.Append(c);
+            }
+            var value = sb.ToString().Trim();
+            if (value.Length > 0) return value;
+        }
+        return null;
     }
 
     private static async Task<Metadata?> ReadMetadataAsync(string filePath, CancellationToken ct)

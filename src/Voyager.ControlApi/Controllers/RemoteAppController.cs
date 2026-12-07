@@ -84,7 +84,18 @@ public sealed class RemoteAppController(
 
         var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
         var available = pkg is not null && IsNewer(pkg.Version, request.AppVersion);
-        return Ok(new RemoteAppUpdateInfoDto(available, pkg?.Version, request.AppVersion, pkg?.SizeBytes ?? 0, pkg?.Sha256, pkg?.UpdatedAt));
+
+        // Remember the version this server runs (shows "updated from X" in the portal) and clear a finished request.
+        RemoteAppLicenseService.RecordVersion(activation, request.AppVersion, pkg?.Version);
+        activation.LastValidatedAt = DateTimeOffset.UtcNow;
+        await remoteAppLicenses.SaveAsync(ct);
+
+        string? notes = null;
+        if (available)
+            notes = (await softwareStore.HistoryAsync(SoftwareStoreService.RemoteAppServerManager, ct))
+                .FirstOrDefault(r => string.Equals(r.Version, pkg!.Version, StringComparison.OrdinalIgnoreCase))?.Notes;
+        return Ok(new RemoteAppUpdateInfoDto(available, pkg?.Version, request.AppVersion, pkg?.SizeBytes ?? 0, pkg?.Sha256, pkg?.UpdatedAt,
+            available && activation.UpdateRequested, notes));
     }
 
     /// <summary>Downloads the published Server Manager to an activated server with a usable RDP license.</summary>
@@ -177,7 +188,36 @@ public sealed class RemoteAppController(
     public async Task<ActionResult<List<RemoteAppActivationDto>>> ListActivations(CancellationToken ct)
     {
         if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
-        return Ok(await remoteAppLicenses.ListAsync(User.GetOrgId(), ct));
+        var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        return Ok(await remoteAppLicenses.ListAsync(User.GetOrgId(), pkg?.Version, ct));
+    }
+
+    /// <summary>
+    /// Company admin: install the latest published Server Manager on one server ({activationId}) or on all
+    /// outdated servers (no id). The server installs it at its next check (within the hour).
+    /// </summary>
+    [HttpPost("activations/{activationId:guid}/request-update")]
+    [HttpPost("activations/request-update")]
+    [Authorize]
+    public async Task<IActionResult> RequestUpdate(Guid? activationId, CancellationToken ct)
+    {
+        if (!User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        var (usable, reason, _) = await remoteAppLicenses.CheckOrganizationAsync(User.GetOrgId(), ct);
+        if (!usable) return BadRequest(new { error = reason });
+        var pkg = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        if (pkg?.Version is null) return BadRequest(new { error = "No Server Manager update has been published yet." });
+
+        var count = await remoteAppLicenses.RequestUpdateAsync(User.GetOrgId(), activationId, pkg.Version, ct);
+        if (count == 0)
+            return BadRequest(new { error = activationId is null
+                ? $"All servers already run {pkg.Version}."
+                : $"This server already runs {pkg.Version} or newer." });
+
+        await auditService.LogAuditAsync(
+            User.GetOrgId(), User.GetEmail(), "SoftwareUpdateRequested", "RemoteAppActivation", activationId?.ToString() ?? "all",
+            "Success", HttpContext.GetClientIp(), $"Requested Server Manager {pkg.Version} on {count} server(s).", ct);
+        return Ok(new { requested = count, version = pkg.Version,
+            message = $"Server Manager {pkg.Version} will be installed on {count} server(s) at their next check (within the hour)." });
     }
 
     [HttpPost("activations/{activationId:guid}/revoke")]

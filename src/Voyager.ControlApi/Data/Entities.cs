@@ -257,6 +257,12 @@ public sealed class RemoteAppActivationEntity
     public DateTimeOffset ActivatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastValidatedAt { get; set; }
     public bool Revoked { get; set; }
+    /// <summary>The company admin asked this server to install the latest published Server Manager.</summary>
+    public bool UpdateRequested { get; set; }
+    public DateTimeOffset? UpdateRequestedAt { get; set; }
+    /// <summary>Version the server ran before its last version change, and when it changed.</summary>
+    public string? PreviousVersion { get; set; }
+    public DateTimeOffset? VersionChangedAt { get; set; }
 }
 
 /// <summary>Platform-wide key/value secrets persisted in the database (e.g. the license signing key).</summary>

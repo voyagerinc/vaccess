@@ -64,11 +64,20 @@ public sealed class DownloadsController(
     public async Task<ActionResult<SoftwarePackageDto>> UploadRemoteAppServerManager(
         IFormFile? file,
         [FromForm] string? version,
+        [FromForm] string? notes,
         CancellationToken ct)
     {
         if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
         if (file is null || file.Length == 0)
             return BadRequest(new { error = "Choose the Voyager_RemoteApp_Server_Manager.exe file to upload." });
+
+        // Every published build needs a new, higher version number: servers compare it to decide to update.
+        if (!Voyager.Shared.VoyagerVersion.IsValid(version))
+            return BadRequest(new { error = "Enter the build's version number, for example 1.3.0." });
+        version = Voyager.Shared.VoyagerVersion.Normalize(version!);
+        var current = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        if (current?.Version is not null && !Voyager.Shared.VoyagerVersion.IsNewer(version, current.Version))
+            return BadRequest(new { error = $"Version {version} is not newer than the published {current.Version}. Raise APP_VERSION in voyager_license.py, rebuild, and upload again." });
 
         await using (var probe = file.OpenReadStream())
         {
@@ -78,13 +87,42 @@ public sealed class DownloadsController(
         }
 
         await using var stream = file.OpenReadStream();
-        var pkg = await softwareStore.SaveAsync(SoftwareStoreService.RemoteAppServerManager, stream, version, User.GetEmail(), ct);
+        SoftwareStoreService.PackageInfo pkg;
+        try
+        {
+            pkg = await softwareStore.SaveAsync(SoftwareStoreService.RemoteAppServerManager, stream, version, User.GetEmail(), ct, notes,
+                validate: path =>
+                {
+                    // A build that reports a different version than published would be offered the update forever.
+                    var built = SoftwareStoreService.ReadExeVersion(path);
+                    if (built is null || !Voyager.Shared.VoyagerVersion.IsValid(built)) return null;
+                    return Voyager.Shared.VoyagerVersion.Normalize(built) == version
+                        ? null
+                        : $"This EXE is version {Voyager.Shared.VoyagerVersion.Normalize(built)}, not {version}. Enter {Voyager.Shared.VoyagerVersion.Normalize(built)} or upload the right build.";
+                });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
 
         await auditService.LogAuditAsync(
             User.GetOrgId(), User.GetEmail(), "SoftwarePublished", "Software", SoftwareStoreService.RemoteAppServerManager,
             "Success", HttpContext.GetClientIp(), $"Published RemoteApp Server Manager {pkg.Version ?? ""} ({pkg.SizeBytes} bytes, sha256 {pkg.Sha256}).", ct);
 
         return Ok(new SoftwarePackageDto(SoftwareStoreService.RemoteAppServerManager, true, pkg.Version, pkg.SizeBytes, pkg.Sha256, pkg.UpdatedAt, true, null));
+    }
+
+    /// <summary>Recently published Server Manager versions (newest first). Uploader shown to Voyager admins only.</summary>
+    [HttpGet("remoteapp-server-manager/history")]
+    [Authorize]
+    public async Task<ActionResult<List<SoftwareReleaseDto>>> GetRemoteAppServerManagerHistory(CancellationToken ct)
+    {
+        var vendor = await platformAdmins.IsPlatformAdminAsync(User, ct);
+        if (!vendor && !User.GetOrgRole().IsAdminOrOwner()) return Forbid();
+        var history = await softwareStore.HistoryAsync(SoftwareStoreService.RemoteAppServerManager, ct);
+        return Ok(history.Take(20).Select(r => new SoftwareReleaseDto(
+            r.Version, r.PublishedAt, r.SizeBytes, r.Sha256, r.Notes, vendor ? r.PublishedBy : null)).ToList());
     }
 
     private async Task<(bool Allowed, string? Reason)> CanDownloadLicensedSoftwareAsync(CancellationToken ct)
@@ -146,6 +184,17 @@ public sealed class DownloadsController(
         if (!System.IO.File.Exists(path))
             return NotFound(new { error = "The server agent package is not built on this server. Deploy via Docker (deploy/Dockerfile.api)." });
         return PhysicalFile(path, "application/zip", $"VoyagerRemoteAccess-{Voyager.Shared.VoyagerVersion.Current}.zip");
+    }
+
+    /// <summary>Uninstaller for Voyager Remote Access (VPN agent + client app) and the RDP Server Manager.</summary>
+    [HttpGet("uninstaller.zip")]
+    [AllowAnonymous]
+    public IActionResult DownloadUninstaller()
+    {
+        var path = Path.Combine(env.ContentRootPath, "downloads", "VoyagerUninstaller.zip");
+        if (!System.IO.File.Exists(path))
+            return NotFound(new { error = "The uninstaller is not packaged in this local dev instance. Deploy via Docker (deploy/Dockerfile.api)." });
+        return PhysicalFile(path, "application/zip", "VoyagerUninstaller.zip");
     }
 
     /// <summary>

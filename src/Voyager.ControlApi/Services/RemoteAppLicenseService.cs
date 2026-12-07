@@ -121,7 +121,7 @@ public sealed partial class RemoteAppLicenseService(
         activation.SecretHash = SecurityHelpers.Sha256Hex(secret);
         activation.Hostname = Truncate(request.Hostname, 128);
         activation.ActivatedByEmail = user.Email;
-        activation.AppVersion = Truncate(request.AppVersion, 32);
+        RecordVersion(activation, request.AppVersion);
         activation.LastIp = clientIp;
         activation.ActivatedAt = DateTimeOffset.UtcNow;
         activation.LastValidatedAt = DateTimeOffset.UtcNow;
@@ -151,8 +151,7 @@ public sealed partial class RemoteAppLicenseService(
         {
             activation.LastValidatedAt = DateTimeOffset.UtcNow;
             activation.LastIp = clientIp;
-            if (!string.IsNullOrWhiteSpace(request.AppVersion))
-                activation.AppVersion = Truncate(request.AppVersion, 32);
+            RecordVersion(activation, request.AppVersion);
             await db.SaveChangesAsync(ct);
         }
 
@@ -178,7 +177,26 @@ public sealed partial class RemoteAppLicenseService(
         return activation is { Revoked: false } ? activation : null;
     }
 
-    public async Task<List<RemoteAppActivationDto>> ListAsync(Guid organizationId, CancellationToken ct = default)
+    /// <summary>
+    /// Stores the version a server reports. A change is remembered (previous version + time) so admins can see
+    /// when each server was last updated; reaching the requested update clears the request.
+    /// </summary>
+    public static void RecordVersion(RemoteAppActivationEntity activation, string? reported, string? latestPublished = null)
+    {
+        if (string.IsNullOrWhiteSpace(reported)) return;
+        var version = Truncate(reported.Trim(), 32);
+        if (!string.IsNullOrWhiteSpace(activation.AppVersion) &&
+            !string.Equals(activation.AppVersion, version, StringComparison.OrdinalIgnoreCase))
+        {
+            activation.PreviousVersion = activation.AppVersion;
+            activation.VersionChangedAt = DateTimeOffset.UtcNow;
+        }
+        activation.AppVersion = version;
+        if (activation.UpdateRequested && latestPublished is not null && !Voyager.Shared.VoyagerVersion.IsNewer(latestPublished, version))
+            activation.UpdateRequested = false;
+    }
+
+    public async Task<List<RemoteAppActivationDto>> ListAsync(Guid organizationId, string? latestPublished = null, CancellationToken ct = default)
     {
         var rows = await db.RemoteAppActivations
             .Where(a => a.OrganizationId == organizationId)
@@ -187,10 +205,33 @@ public sealed partial class RemoteAppLicenseService(
         return rows
             .OrderBy(a => a.Revoked)
             .ThenByDescending(a => a.LastValidatedAt ?? a.ActivatedAt)
-            .Select(a => new RemoteAppActivationDto(
-                a.Id, a.Hostname, a.ActivatedByEmail, a.AppVersion, a.ActivatedAt, a.LastValidatedAt, a.LastIp, a.Revoked))
+            .Select(a =>
+            {
+                var available = !a.Revoked && latestPublished is not null && Voyager.Shared.VoyagerVersion.IsNewer(latestPublished, a.AppVersion);
+                return new RemoteAppActivationDto(
+                    a.Id, a.Hostname, a.ActivatedByEmail, a.AppVersion, a.ActivatedAt, a.LastValidatedAt, a.LastIp, a.Revoked,
+                    available, available && a.UpdateRequested, a.PreviousVersion, a.VersionChangedAt);
+            })
             .ToList();
     }
+
+    /// <summary>Company admin asks one server (or all outdated ones) to install the latest build. Returns how many.</summary>
+    public async Task<int> RequestUpdateAsync(Guid organizationId, Guid? activationId, string latestPublished, CancellationToken ct = default)
+    {
+        var rows = await db.RemoteAppActivations
+            .Where(a => a.OrganizationId == organizationId && !a.Revoked && (activationId == null || a.Id == activationId))
+            .ToListAsync(ct);
+        var outdated = rows.Where(a => Voyager.Shared.VoyagerVersion.IsNewer(latestPublished, a.AppVersion)).ToList();
+        foreach (var a in outdated)
+        {
+            a.UpdateRequested = true;
+            a.UpdateRequestedAt = DateTimeOffset.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+        return outdated.Count;
+    }
+
+    public async Task SaveAsync(CancellationToken ct = default) => await db.SaveChangesAsync(ct);
 
     public async Task<bool> RevokeAsync(Guid organizationId, Guid activationId, CancellationToken ct = default)
     {

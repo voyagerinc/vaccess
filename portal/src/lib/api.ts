@@ -201,6 +201,22 @@ export interface RemoteAppActivationDto {
   lastValidatedAt?: string | null;
   lastIp: string;
   revoked: boolean;
+  /** A newer Server Manager is published than this server runs. */
+  updateAvailable?: boolean;
+  /** The company admin started the update; the server installs it at its next check. */
+  updateRequested?: boolean;
+  previousVersion?: string | null;
+  versionChangedAt?: string | null;
+}
+
+/** One published Server Manager build (newest first). */
+export interface SoftwareReleaseDto {
+  version: string;
+  publishedAt: string;
+  sizeBytes: number;
+  sha256: string;
+  notes?: string | null;
+  publishedBy?: string | null;
 }
 
 export interface SoftwarePackageDto {

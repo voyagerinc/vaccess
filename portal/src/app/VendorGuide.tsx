@@ -138,10 +138,14 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
       <Section n={2} title="RDP Server Manager: publish builds and updates" go="licensing" goLabel="Publish a build" onGo={onNavigate}>
         <Steps>
           <li>
-            Build the EXE with <code className="text-sky-300">voyager_build\build_exe.bat</code>.
+            Raise <code className="text-sky-300">APP_VERSION</code> in{" "}
+            <code className="text-sky-300">voyager_build\voyager_license.py</code>, then build the EXE with{" "}
+            <code className="text-sky-300">voyager_build\build_exe.bat</code>. The version is built into the EXE.
           </li>
           <li>
-            Upload it at <strong>Licensing → Publish new build (vendor only)</strong> with its version number (up to 300 MB).
+            Upload it at <strong>Licensing → Publish new build (vendor only)</strong> with the same version number and a
+            short &quot;What&apos;s new&quot; note (up to 300 MB). A version that isn&apos;t higher than the last one, or that
+            differs from the EXE&apos;s own, is refused.
             {serverManagerVersion ? (
               <>
                 {" "}
@@ -152,12 +156,16 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
             )}
           </li>
           <li>
-            Customer admins download it from their RDP card. Servers that already run it see the new version under{" "}
-            <strong>Support &amp; Updates → Check for updates</strong>. They install it with one click (checksum verified, old
-            version kept for rollback).
+            Customer admins see each server&apos;s version in <strong>Licensing → Activated servers</strong> and click{" "}
+            <strong>Update</strong> or <strong>Update all</strong>. Servers install it within the hour, even with the Server
+            Manager closed (checksum verified, old version kept for rollback). On the server itself:{" "}
+            <strong>Support &amp; Updates → Install update</strong>.
           </li>
         </Steps>
-        <Note>Use a higher version number than the installed one, or servers won&apos;t offer the update.</Note>
+        <Note>
+          Customers see the last versions with your notes under <strong>Recent Server Manager versions</strong>. Servers on
+          v1.2.0 or older need one manual update before portal updates reach them.
+        </Note>
       </Section>
 
       <Section n={3} title="VPN server agent & client app: versions and updates" go="system" goLabel="Open System" onGo={onNavigate}>

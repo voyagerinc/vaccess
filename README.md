@@ -134,6 +134,19 @@ organization) can generate/revoke licenses, publish builds, publish agent releas
 Uploaded builds are stored in the `voyager_software` Docker volume. License documents are signed with an RSA-3072 key that is
 generated on first use and kept in the database (`PlatformSecrets`).
 
+### Server Manager versions and updates
+
+- Every published build needs a new, higher version. Raise `APP_VERSION` in `voyager_build/voyager_license.py`
+  and run `build_exe.bat`; the version is built into the EXE. Upload it under **Licensing -> Publish new build** with
+  that version and a "What's new" note. Lower or equal versions, and versions that differ from the EXE's own, are
+  refused.
+- Customer admins see every activated server's version (and "updated from vX on date") under **Licensing ->
+  Activated servers** and click **Update** or **Update all**. The server installs it within the hour through the
+  scheduled task `Voyager Server Manager Updater` (runs `--auto-update` as SYSTEM), even with the window closed.
+  Each build is tried at most twice, so a wrongly numbered build can't loop.
+- **Recent Server Manager versions** lists the last releases with their notes.
+- Servers on v1.2.0 or older don't have the updater yet. Update them once from **Support & Updates**.
+
 ## Passwords: forgot password, admin reset, change password
 
 - **Forgot password?** on the portal sign-in page emails a one-time link (valid 30 minutes) to choose a new password.
@@ -182,6 +195,21 @@ dotnet publish src/Voyager.Agent -c Release -o publish/agent
 dotnet publish src/Voyager.Desktop -c Release -o publish/desktop
 powershell -ExecutionPolicy Bypass -File .\installer\Install-VoyagerAgent.ps1 -ControlApiUrl "https://api.example.com" -EnrollmentToken "VOY-..."
 ```
+
+## Uninstalling (VPN and RDP Server Manager)
+
+Portal **Devices -> Download Uninstaller (.zip)** (also included in the server setup zip). Extract it and double-click
+`Uninstall-Voyager.cmd`, then choose **1** VPN, **2** RDP Server Manager or **3** both. Unattended:
+`Uninstall-Voyager.ps1 -Product All -Yes` (add `-KeepData` to keep settings and logs under `C:\ProgramData`).
+
+- **VPN:** removes the agent service, the client app, the Start Menu shortcut and the device identity. Also remove the
+  device under **Devices** in the portal.
+- **RDP Server Manager:** frees the server's license seat and unpublishes Voyager's programs and Logout app. It also
+  removes the Voyager printer, the brute-force defender and its IP blocks, HTML5 web access (Myrtille), the
+  non-administrator lockdown policy, the signing certificate and its data.
+- **Kept on purpose:** the RDP port, Remote Desktop policies, password and lockout rules, and local users. Changing
+  these back could lock people out.
+- The log is saved in `C:\ProgramData\VoyagerUninstall`.
 
 ## Running Tests
 

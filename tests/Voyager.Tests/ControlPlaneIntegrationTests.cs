@@ -315,6 +315,24 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth!.AccessToken);
     }
 
+    /// <summary>
+    /// Publishes a fake Server Manager build with the next free version (tests share one software store and
+    /// every publish must be newer). Versions start at 2.0.0 so they are newer than the 1.x the test servers run.
+    /// </summary>
+    private static async Task<string> PublishNextServerManagerAsync(HttpClient vendor, string? notes = null)
+    {
+        var info = await vendor.GetFromJsonAsync<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info");
+        var next = info?.Version is { } v && Version.TryParse(v, out var cur) && cur.Major >= 2
+            ? $"{cur.Major}.{cur.Minor}.{cur.Build + 1}"
+            : "2.0.0";
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes($"MZ-update-{next}")), "file", "Voyager_RemoteApp_Server_Manager.exe");
+        form.Add(new StringContent(next), "version");
+        if (notes is not null) form.Add(new StringContent(notes), "notes");
+        (await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form)).EnsureSuccessStatusCode();
+        return next;
+    }
+
     [Fact]
     public async Task RemoteAppServerManager_LicenseProvisionActivateValidateAndRevoke()
     {
@@ -324,12 +342,7 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         Assert.True(caps!.IsPlatformAdmin);
 
         // Vendor publishes the EXE build
-        using (var form = new MultipartFormDataContent())
-        {
-            form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes("MZ-fake-exe-payload")), "file", "Voyager_RemoteApp_Server_Manager.exe");
-            form.Add(new StringContent("1.1.0"), "version");
-            (await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form)).EnsureSuccessStatusCode();
-        }
+        var published = await PublishNextServerManagerAsync(vendor);
 
         // Vendor creates a 2-server, 30-day RDP license and the company admin account in one step
         var adminEmail = $"admin_{Guid.NewGuid():N}@company.test";
@@ -377,10 +390,10 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
 
         var info = await company.GetFromJsonAsync<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info");
         Assert.True(info!.DownloadAllowed);
-        Assert.Equal("1.1.0", info.Version);
+        Assert.Equal(published, info.Version);
         var dl = await company.GetAsync("/api/downloads/remoteapp-server-manager");
         dl.EnsureSuccessStatusCode();
-        Assert.Equal("MZ-fake-exe-payload", await dl.Content.ReadAsStringAsync());
+        Assert.Equal($"MZ-update-{published}", await dl.Content.ReadAsStringAsync());
 
         // A company with only a VPN license cannot download the RDP software
         var vpnEmail = $"vpn_{Guid.NewGuid():N}@company.test";
@@ -511,12 +524,7 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
     {
         var vendor = factory.CreateClient();
         await SignInAsPlatformAdminAsync(vendor);
-        using (var form = new MultipartFormDataContent())
-        {
-            form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes("MZ-update-1.2.0")), "file", "Voyager_RemoteApp_Server_Manager.exe");
-            form.Add(new StringContent("1.2.0"), "version");
-            (await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form)).EnsureSuccessStatusCode();
-        }
+        var published = await PublishNextServerManagerAsync(vendor);
 
         async Task<(string Email, string Password)> NewRdpCompany(string name)
         {
@@ -538,14 +546,14 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         // Update: newer version offered, downloads with matching SHA-256; wrong secret refused
         var upd = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", creds)).Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>();
         Assert.True(upd!.UpdateAvailable);
-        Assert.Equal("1.2.0", upd.LatestVersion);
-        var current = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", creds with { AppVersion = "1.2.0" }))
+        Assert.Equal(published, upd.LatestVersion);
+        var current = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", creds with { AppVersion = published }))
             .Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>();
         Assert.False(current!.UpdateAvailable);
         var dl = await server.PostAsJsonAsync("/api/remoteapp/update/download", creds);
         dl.EnsureSuccessStatusCode();
         var bytes = await dl.Content.ReadAsByteArrayAsync();
-        Assert.Equal("MZ-update-1.2.0", Encoding.ASCII.GetString(bytes));
+        Assert.Equal($"MZ-update-{published}", Encoding.ASCII.GetString(bytes));
         Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), upd.Sha256!.ToLowerInvariant());
         Assert.Equal(HttpStatusCode.Unauthorized, (await server.PostAsJsonAsync("/api/remoteapp/update/download",
             creds with { ActivationSecret = "wrong" })).StatusCode);
@@ -835,6 +843,101 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
         var buf = new byte[1024];
         var recv = await hostWs.ReceiveAsync(buf, CancellationToken.None);
         Assert.Equal("RDP-X224-INIT", Encoding.UTF8.GetString(buf, 0, recv.Count));
+    }
+
+    [Fact]
+    public async Task RdpServerManager_NewVersionPerBuild_History_AndCompanyAdminPushesUpdate()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+        var v1 = await PublishNextServerManagerAsync(vendor, "First build");
+
+        async Task<HttpResponseMessage> Upload(string version, byte[] payload)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(payload), "file", "Voyager_RemoteApp_Server_Manager.exe");
+            form.Add(new StringContent(version), "version");
+            return await vendor.PostAsync("/api/downloads/remoteapp-server-manager", form);
+        }
+
+        // Every build needs a new, higher version
+        var same = await Upload(v1, Encoding.ASCII.GetBytes("MZ-again"));
+        Assert.Equal(HttpStatusCode.BadRequest, same.StatusCode);
+        Assert.Contains("not newer", await same.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload("", Encoding.ASCII.GetBytes("MZ-noversion"))).StatusCode);
+
+        // An EXE whose built-in version differs from the typed one is refused (and nothing is published)
+        var exeWithVersion = Encoding.ASCII.GetBytes("MZ")
+            .Concat(Encoding.Unicode.GetBytes("ProductVersion\0")).Concat(new byte[2])
+            .Concat(Encoding.Unicode.GetBytes("9.9.9\0")).ToArray();
+        var parts = v1.Split('.');
+        var v2 = $"{parts[0]}.{parts[1]}.{int.Parse(parts[2]) + 1}";
+        var mismatch = await Upload(v2, exeWithVersion);
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        Assert.Contains("9.9.9", await mismatch.Content.ReadAsStringAsync());
+        Assert.Equal(v1, (await vendor.GetFromJsonAsync<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info"))!.Version);
+
+        // Company with two activated servers on 1.5.0
+        var email = $"upd_{Guid.NewGuid():N}@company.test";
+        var issued = await (await vendor.PostAsJsonAsync("/api/licenses/generate", new GenerateLicenseRequest(
+            "Update Co", email, LicensePlan.Business, 3, 30, 72, false, null,
+            CreateCompanyAccount: true, Product: LicenseProduct.RemoteAppRdp))).Content.ReadFromJsonAsync<IssuedLicenseDto>();
+        var company = factory.CreateClient();
+        var login = await (await company.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, issued!.InitialAdminPassword!, null)))
+            .Content.ReadFromJsonAsync<AuthResponse>();
+        company.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login!.AccessToken);
+        var server = factory.CreateClient();
+        async Task<RemoteAppValidateRequest> Activate(string host, char m)
+        {
+            var machine = new string(m, 64);
+            var a = await (await server.PostAsJsonAsync("/api/remoteapp/activate",
+                new RemoteAppActivateRequest(email, issued.InitialAdminPassword!, null, machine, host, "1.5.0")))
+                .Content.ReadFromJsonAsync<RemoteAppActivateResponse>();
+            return new RemoteAppValidateRequest(a!.ActivationId, a.ActivationSecret, machine, "1.5.0");
+        }
+        var s1 = await Activate("RDS-A", 'e');
+        var s2 = await Activate("RDS-B", 'f');
+
+        // Admin sees both outdated, publishes nothing yet: no request pending
+        var list = await company.GetFromJsonAsync<List<RemoteAppActivationDto>>("/api/remoteapp/activations");
+        Assert.All(list!, a => { Assert.True(a.UpdateAvailable); Assert.False(a.UpdateRequested); });
+        var check = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", s1)).Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>();
+        Assert.True(check!.UpdateAvailable);
+        Assert.False(check.UpdateRequested);
+        Assert.Equal("First build", check.ReleaseNotes);
+
+        // Update one server from the portal: only that server is told to install
+        var one = await company.PostAsync($"/api/remoteapp/activations/{s1.ActivationId}/request-update", null);
+        one.EnsureSuccessStatusCode();
+        Assert.True((await (await server.PostAsJsonAsync("/api/remoteapp/update/check", s1)).Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>())!.UpdateRequested);
+        Assert.False((await (await server.PostAsJsonAsync("/api/remoteapp/update/check", s2)).Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>())!.UpdateRequested);
+
+        // The server installs it and reports the new version: request cleared, "updated from 1.5.0" recorded
+        var after = await (await server.PostAsJsonAsync("/api/remoteapp/update/check", s1 with { AppVersion = v1 }))
+            .Content.ReadFromJsonAsync<RemoteAppUpdateInfoDto>();
+        Assert.False(after!.UpdateAvailable);
+        Assert.False(after.UpdateRequested);
+        list = await company.GetFromJsonAsync<List<RemoteAppActivationDto>>("/api/remoteapp/activations");
+        var a1 = list!.Single(a => a.Hostname == "RDS-A");
+        Assert.Equal(v1, a1.AppVersion);
+        Assert.Equal("1.5.0", a1.PreviousVersion);
+        Assert.NotNull(a1.VersionChangedAt);
+        Assert.False(a1.UpdateAvailable);
+        Assert.Equal(HttpStatusCode.BadRequest, (await company.PostAsync($"/api/remoteapp/activations/{s1.ActivationId}/request-update", null)).StatusCode);
+
+        // Update all: only the outdated server is counted
+        var all = await (await company.PostAsync("/api/remoteapp/activations/request-update", null)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, all.GetProperty("requested").GetInt32());
+
+        // History: newest first with notes; customers don't see who published
+        var v3 = await PublishNextServerManagerAsync(vendor, "Fixes printing");
+        var hist = await company.GetFromJsonAsync<List<SoftwareReleaseDto>>("/api/downloads/remoteapp-server-manager/history");
+        Assert.Equal(v3, hist![0].Version);
+        Assert.Equal("Fixes printing", hist[0].Notes);
+        Assert.Contains(hist, h => h.Version == v1 && h.Notes == "First build");
+        Assert.All(hist, h => Assert.Null(h.PublishedBy));
+        var vendorHist = await vendor.GetFromJsonAsync<List<SoftwareReleaseDto>>("/api/downloads/remoteapp-server-manager/history");
+        Assert.Equal(VoyagerApiFactory.PlatformAdminEmail, vendorHist![0].PublishedBy);
     }
 
     [Fact]

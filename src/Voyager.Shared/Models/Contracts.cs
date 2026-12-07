@@ -389,7 +389,21 @@ public sealed record RemoteAppActivationDto(
     DateTimeOffset ActivatedAt,
     DateTimeOffset? LastValidatedAt,
     string LastIp,
-    bool Revoked
+    bool Revoked,
+    bool UpdateAvailable = false,
+    bool UpdateRequested = false,
+    string? PreviousVersion = null,
+    DateTimeOffset? VersionChangedAt = null
+);
+
+/// <summary>One published build of a licensed program (newest first in lists).</summary>
+public sealed record SoftwareReleaseDto(
+    string Version,
+    DateTimeOffset PublishedAt,
+    long SizeBytes,
+    string Sha256,
+    string? Notes,
+    string? PublishedBy
 );
 
 public sealed record SoftwarePackageDto(
@@ -531,7 +545,9 @@ public sealed record RemoteAppUpdateInfoDto(
     string? CurrentVersion,
     long SizeBytes,
     string? Sha256,
-    DateTimeOffset? PublishedAt
+    DateTimeOffset? PublishedAt,
+    bool UpdateRequested = false,
+    string? ReleaseNotes = null
 );
 
 /// <summary>Sent by an activated server (authenticated with its activation secret).</summary>

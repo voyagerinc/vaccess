@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import winreg
 
-APP_VERSION = '1.2.0'
+APP_VERSION = '1.3.0'
 DEFAULT_SERVER = 'https://vaccess.voyager.co.in'
 CONFIG_DIR = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'VoyagerRemoteApp')
 LICENSE_FILE = os.path.join(CONFIG_DIR, 'license.dat')

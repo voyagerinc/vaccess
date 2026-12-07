@@ -13,9 +13,17 @@ if ($svc) {
 }
 
 if (Test-Path $InstallDir) {
+    # Close the client app (any user session) and any leftover agent process so the files can be removed.
+    $prefix = (Join-Path $InstallDir '').ToLowerInvariant()
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($prefix) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
     Remove-Item $InstallDir -Recurse -Force
     Write-Host "Removed installation directory '$InstallDir'."
 }
+
+Remove-Item (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Voyager Remote Access.lnk") -Force -ErrorAction SilentlyContinue
 
 if ($PurgeState) {
     $stateDir = "$env:ProgramData\VoyagerRemoteAccess"

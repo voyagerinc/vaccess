@@ -125,6 +125,10 @@ public static class SchemaUpgrader
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "TargetVersion" text NULL;
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateOfferedVersion" text NULL;
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateOfferedAt" timestamp with time zone NULL;
+                ALTER TABLE "RemoteAppActivations" ADD COLUMN IF NOT EXISTS "UpdateRequested" boolean NOT NULL DEFAULT FALSE;
+                ALTER TABLE "RemoteAppActivations" ADD COLUMN IF NOT EXISTS "UpdateRequestedAt" timestamp with time zone NULL;
+                ALTER TABLE "RemoteAppActivations" ADD COLUMN IF NOT EXISTS "PreviousVersion" text NULL;
+                ALTER TABLE "RemoteAppActivations" ADD COLUMN IF NOT EXISTS "VersionChangedAt" timestamp with time zone NULL;
                 """, ct);
         }
         else if (db.Database.IsSqlite())
@@ -208,6 +212,10 @@ public static class SchemaUpgrader
             await EnsureSqliteColumnAsync(db, "Devices", "TargetVersion", "TEXT NULL", ct);
             await EnsureSqliteColumnAsync(db, "Devices", "UpdateOfferedVersion", "TEXT NULL", ct);
             await EnsureSqliteColumnAsync(db, "Devices", "UpdateOfferedAt", "INTEGER NULL", ct);
+            await EnsureSqliteColumnAsync(db, "RemoteAppActivations", "UpdateRequested", "INTEGER NOT NULL DEFAULT 0", ct);
+            await EnsureSqliteColumnAsync(db, "RemoteAppActivations", "UpdateRequestedAt", "INTEGER NULL", ct);
+            await EnsureSqliteColumnAsync(db, "RemoteAppActivations", "PreviousVersion", "TEXT NULL", ct);
+            await EnsureSqliteColumnAsync(db, "RemoteAppActivations", "VersionChangedAt", "INTEGER NULL", ct);
         }
     }
 

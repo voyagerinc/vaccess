@@ -80,9 +80,17 @@ $StageDir = '{{stageDir}}'
 $InstallDir = '{{installDir}}'
 $BackupDir = "$InstallDir.bak"
 
+function Get-VoyagerProcesses([string]$Dir) {
+    $prefix = (Join-Path $Dir '').ToLowerInvariant()
+    @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($prefix) })
+}
+
 Start-Sleep -Seconds 2
 Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
+# Make sure no agent process is left holding its files.
+Get-VoyagerProcesses "$InstallDirgent" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 if (Test-Path $BackupDir) { Remove-Item $BackupDir -Recurse -Force }
 if (Test-Path $InstallDir) { Copy-Item $InstallDir $BackupDir -Recurse -Force }
@@ -90,7 +98,9 @@ if (Test-Path $InstallDir) { Copy-Item $InstallDir $BackupDir -Recurse -Force }
 try {
     New-Item -ItemType Directory -Force -Path "$InstallDir\agent" | Out-Null
     Copy-Item "$StageDir\publish\agent\*" "$InstallDir\agent\" -Recurse -Force
-    if (Test-Path "$StageDir\publish\desktop") {
+    # Don't close a user's open client app in the background: if it is running, leave its files for now.
+    # The client app offers its own update.
+    if ((Test-Path "$StageDir\publish\desktop") -and (Get-VoyagerProcesses "$InstallDir\desktop").Count -eq 0) {
         New-Item -ItemType Directory -Force -Path "$InstallDir\desktop" | Out-Null
         Copy-Item "$StageDir\publish\desktop\*" "$InstallDir\desktop\" -Recurse -Force
     }
@@ -102,8 +112,12 @@ try {
 catch {
     if (Test-Path $BackupDir) {
         Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-        if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
-        Move-Item $BackupDir $InstallDir -Force
+        Get-VoyagerProcesses "$InstallDirgent" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        # Copy the backup over the install folder (a locked client file must not stop the agent from being restored).
+        Copy-Item "$BackupDirgent\*" "$InstallDirgent\" -Recurse -Force -ErrorAction SilentlyContinue
+        if ((Get-VoyagerProcesses "$InstallDir\desktop").Count -eq 0 -and (Test-Path "$BackupDir\desktop")) {
+            Copy-Item "$BackupDir\desktop\*" "$InstallDir\desktop\" -Recurse -Force -ErrorAction SilentlyContinue
+        }
         Start-Service -Name $ServiceName -ErrorAction SilentlyContinue
     }
 }

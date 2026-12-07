@@ -40,6 +40,7 @@ import {
   AgentReleaseDto,
   LicenseCapabilitiesDto,
   RemoteAppActivationDto,
+  SoftwareReleaseDto,
   RemoteAppLicenseDto,
   SoftwarePackageDto,
   LICENSE_PRODUCT_LABELS,
@@ -183,7 +184,9 @@ export default function VoyagerAdminPortal() {
   const [remoteActivations, setRemoteActivations] = useState<RemoteAppActivationDto[]>([]);
   const [downloadingServerManager, setDownloadingServerManager] = useState(false);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploadVersion, setUploadVersion] = useState("1.1.0");
+  const [uploadVersion, setUploadVersion] = useState("");
+  const [uploadNotes, setUploadNotes] = useState("");
+  const [rdpHistory, setRdpHistory] = useState<SoftwareReleaseDto[]>([]);
   const [uploading, setUploading] = useState(false);
 
   const [mfaSetup, setMfaSetup] = useState<{
@@ -282,6 +285,12 @@ export default function VoyagerAdminPortal() {
         );
       } catch {
         setRemoteActivations([]);
+      }
+
+      try {
+        setRdpHistory(await apiRequest<SoftwareReleaseDto[]>("/api/downloads/remoteapp-server-manager/history", {}, token));
+      } catch {
+        setRdpHistory([]);
       }
 
       try {
@@ -730,6 +739,7 @@ export default function VoyagerAdminPortal() {
       const form = new FormData();
       form.append("file", uploadFile);
       form.append("version", uploadVersion);
+      form.append("notes", uploadNotes);
       const info = await uploadAuthenticated<SoftwarePackageDto>(
         "/api/downloads/remoteapp-server-manager",
         form,
@@ -737,11 +747,32 @@ export default function VoyagerAdminPortal() {
       );
       setServerManagerInfo(info);
       setUploadFile(null);
-      setNotice(`Published RemoteApp Server Manager ${info.version ?? ""}.`);
+      setUploadVersion("");
+      setUploadNotes("");
+      setNotice(`Published RemoteApp Server Manager ${info.version ?? ""}. Customer admins can now update their servers.`);
+      await loadDashboardData();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleRequestRdpUpdate(id: string | null, hostname?: string) {
+    if (!token) return;
+    const what = id ? `server ${hostname}` : "all outdated servers";
+    if (!confirm(`Install Server Manager ${serverManagerInfo?.version ?? ""} on ${what}? It installs within the hour and restarts the Server Manager; published programs and connected users keep working.`)) return;
+    setError(null);
+    try {
+      const res = await apiRequest<{ message: string }>(
+        id ? `/api/remoteapp/activations/${id}/request-update` : "/api/remoteapp/activations/request-update",
+        { method: "POST" },
+        token
+      );
+      setNotice(res.message);
+      await loadDashboardData();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Update request failed");
     }
   }
 
@@ -1313,6 +1344,13 @@ export default function VoyagerAdminPortal() {
                   </a>
                   <div className="text-[11px] text-slate-400">
                     Extract the zip and double-click <code>Install-VoyagerServer.cmd</code>.
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    To remove Voyager (VPN and/or RDP Server Manager):{" "}
+                    <a href={`${getApiBase()}/api/downloads/uninstaller.zip`} className="text-sky-400 hover:underline">
+                      Download Uninstaller (.zip)
+                    </a>
+                    , extract it and double-click <code>Uninstall-Voyager.cmd</code>.
                   </div>
                 </div>
 
@@ -2076,9 +2114,20 @@ export default function VoyagerAdminPortal() {
               </p>
 
               <div>
-                <h4 className="font-semibold text-xs uppercase text-slate-400 mb-2">
-                  Activated servers ({remoteActivations.filter((a) => !a.revoked).length} / {rdpLicense?.serverLimit ?? 0})
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <h4 className="font-semibold text-xs uppercase text-slate-400">
+                    Activated servers ({remoteActivations.filter((a) => !a.revoked).length} / {rdpLicense?.serverLimit ?? 0})
+                  </h4>
+                  {remoteActivations.some((a) => a.updateAvailable && !a.updateRequested) && (
+                    <button
+                      onClick={() => handleRequestRdpUpdate(null)}
+                      className="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold text-white"
+                    >
+                      Update all to v{serverManagerInfo?.version} (
+                      {remoteActivations.filter((a) => a.updateAvailable).length})
+                    </button>
+                  )}
+                </div>
                 {remoteActivations.length === 0 ? (
                   <div className="text-xs text-slate-500">No server has been activated yet.</div>
                 ) : (
@@ -2101,17 +2150,45 @@ export default function VoyagerAdminPortal() {
                             {a.lastValidatedAt ? new Date(a.lastValidatedAt).toLocaleString() : "-"}
                             <div className="text-slate-500">{a.lastIp}</div>
                           </td>
-                          <td className="py-2">{a.appVersion || "-"}</td>
-                          <td className="py-2 text-right">
+                          <td className="py-2">
+                            <span className="font-medium text-slate-200">{a.appVersion ? `v${a.appVersion}` : "-"}</span>
+                            {a.updateRequested ? (
+                              <span className="ml-2 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-300">
+                                Updating to v{serverManagerInfo?.version}
+                              </span>
+                            ) : a.updateAvailable ? (
+                              <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+                                v{serverManagerInfo?.version} available
+                              </span>
+                            ) : (
+                              !a.revoked && a.appVersion && <span className="ml-2 text-[11px] text-emerald-400">up to date</span>
+                            )}
+                            {a.previousVersion && a.versionChangedAt && (
+                              <div className="text-slate-500">
+                                Updated from v{a.previousVersion} on {new Date(a.versionChangedAt).toLocaleDateString()}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 text-right space-x-1.5 whitespace-nowrap">
                             {a.revoked ? (
                               <span className="text-slate-500">Deactivated</span>
                             ) : (
-                              <button
-                                onClick={() => handleRevokeActivation(a.id, a.hostname)}
-                                className="rounded bg-red-600/70 px-2.5 py-1 text-white"
-                              >
-                                Deactivate
-                              </button>
+                              <>
+                                {a.updateAvailable && !a.updateRequested && (
+                                  <button
+                                    onClick={() => handleRequestRdpUpdate(a.id, a.hostname)}
+                                    className="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-white"
+                                  >
+                                    Update
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => handleRevokeActivation(a.id, a.hostname)}
+                                  className="rounded bg-red-600/70 px-2.5 py-1 text-white"
+                                >
+                                  Deactivate
+                                </button>
+                              </>
                             )}
                           </td>
                         </tr>
@@ -2119,7 +2196,44 @@ export default function VoyagerAdminPortal() {
                     </tbody>
                   </table>
                 )}
+                {remoteActivations.some((a) => a.updateRequested) && (
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    Servers install a requested update within the hour, even when the Server Manager window is closed (it must be
+                    v1.3.0 or newer; older servers need one manual update under Support &amp; Updates).
+                  </p>
+                )}
               </div>
+
+              {rdpHistory.length > 0 && (
+                <div>
+                  <h4 className="font-semibold text-xs uppercase text-slate-400 mb-2">Recent Server Manager versions</h4>
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 uppercase">
+                      <tr>
+                        <th className="py-1.5">Version</th>
+                        <th className="py-1.5">Released</th>
+                        <th className="py-1.5">What&apos;s new</th>
+                        {isPlatformAdmin && <th className="py-1.5">Published by</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {rdpHistory.slice(0, 5).map((r, i) => (
+                        <tr key={r.version + r.publishedAt}>
+                          <td className="py-1.5 font-medium text-white">
+                            v{r.version}
+                            {i === 0 && (
+                              <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">latest</span>
+                            )}
+                          </td>
+                          <td className="py-1.5 text-slate-300">{new Date(r.publishedAt).toLocaleDateString()}</td>
+                          <td className="py-1.5 text-slate-400">{r.notes || "-"}</td>
+                          {isPlatformAdmin && <td className="py-1.5 text-slate-500">{r.publishedBy}</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               {isPlatformAdmin && (
                 <form
@@ -2137,19 +2251,30 @@ export default function VoyagerAdminPortal() {
                     <input
                       value={uploadVersion}
                       onChange={(e) => setUploadVersion(e.target.value)}
-                      placeholder="Version"
+                      placeholder={serverManagerInfo?.version ? `> ${serverManagerInfo.version}` : "Version"}
                       className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 w-24"
+                    />
+                    <input
+                      value={uploadNotes}
+                      onChange={(e) => setUploadNotes(e.target.value)}
+                      placeholder="What's new (shown to customers)"
+                      maxLength={300}
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 flex-1 min-w-[200px]"
                     />
                     <button
                       type="submit"
-                      disabled={!uploadFile || uploading}
+                      disabled={!uploadFile || !uploadVersion.trim() || uploading}
                       className="inline-flex items-center gap-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 px-3 py-1.5 font-semibold text-white"
                     >
                       <Upload className="w-3 h-3" /> {uploading ? "Uploading..." : "Upload"}
                     </button>
                   </div>
                   <div className="text-xs text-slate-500">
-                    Build with <code>voyager_build\build_exe.bat</code> and upload <code>dist\Voyager_RemoteApp_Server_Manager.exe</code>.
+                    Raise <code>APP_VERSION</code> in <code>voyager_build\voyager_license.py</code>, build with{" "}
+                    <code>build_exe.bat</code> and upload <code>dist\Voyager_RemoteApp_Server_Manager.exe</code> with that version.
+                    Every build needs a higher version than{" "}
+                    {serverManagerInfo?.version ? <strong>v{serverManagerInfo.version}</strong> : "the last one"}; the version
+                    built into the EXE must match.
                   </div>
                 </form>
               )}

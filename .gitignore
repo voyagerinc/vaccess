@@ -29,3 +29,4 @@ __pycache__/
 # Downloaded by build_exe.bat / CI
 voyager_build/vendor/SumatraPDF.exe
 portal/tsconfig.tsbuildinfo
+voyager_build/version_info.txt

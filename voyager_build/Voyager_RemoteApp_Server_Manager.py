@@ -20,6 +20,7 @@ import voyager_signing as vs
 import voyager_license as vl
 import voyager_tabs as vt
 import voyager_webaccess as vweb
+import voyager_support as vsup
 
 APP_TITLE = 'Voyager RemoteApp Server Manager'
 CONFIG_DIR = os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'VoyagerRemoteApp')
@@ -349,6 +350,10 @@ class App:
         self.update_license_status()
         self.root.after(vl.RECHECK_SECONDS * 1000, self.periodic_license_check)
         self.root.after(150, self._pump_jobs)
+        # Updates the company admin starts in the portal: checked soon after start, then every 30 minutes
+        # (the hourly scheduled task covers the time when this window is closed).
+        threading.Thread(target=vsup.register_updater_task, daemon=True).start()
+        self.root.after(20 * 1000, self.periodic_update_check)
 
     # -- background work (keeps the window responsive)
     def run_bg(self, work, done=None, busy='Working...', quiet_errors=False):
@@ -435,6 +440,12 @@ class App:
         self.license_label.configure(foreground=('#b00020' if not st.ok else ('#b36b00' if st.warn else '#245a24')))
         root_title = APP_TITLE + (f'  -  {st.organization}' if st.organization else '')
         self.root.title(root_title)
+
+    def periodic_update_check(self):
+        try:
+            self.support_tab.check_update(quiet=True)
+        finally:
+            self.root.after(30 * 60 * 1000, self.periodic_update_check)
 
     def periodic_license_check(self):
         self.lm.refresh(timeout=10)
@@ -937,7 +948,20 @@ class App:
         self.status.set('Client installer created in ' + out)
 
 
+def auto_update_main():
+    """`--auto-update`: run by the hourly scheduled task (as SYSTEM, no window)."""
+    try:
+        lm = vl.LicenseManager()
+        result = vsup.auto_update(lm)
+    except Exception as e:  # never show UI from the scheduled task
+        result = f'error: {e}'
+    vsup._log(f'auto-update check: {result}')
+
+
 def main():
+    if '--auto-update' in sys.argv:
+        auto_update_main()
+        return
     if not is_admin():
         if relaunch_as_admin():
             return
