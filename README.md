@@ -142,6 +142,11 @@ generated on first use and kept in the database (`PlatformSecrets`).
   `deploy-cloud.sh` writes `VOYAGER_RELEASE_TOKEN` into `deploy/.env`; add the same value as the GitHub repository secret
   `VOYAGER_RELEASE_TOKEN` (optional repository variable `VOYAGER_PORTAL_URL`, default https://vaccess.voyager.co.in).
   Each run also keeps the EXE as a downloadable artifact for 30 days.
+  Until the server runs the token code, the workflow can sign in instead with the secrets `VOYAGER_PUBLISH_EMAIL` and
+  `VOYAGER_PUBLISH_PASSWORD` (a Voyager platform-admin login without two-factor sign-in).
+- **Customers update from the utility:** the Server Manager checks for a new version 5 seconds after it starts and every
+  30 minutes, and shows a "New version X is available - Update now" bar above the tabs. One click downloads it (SHA-256
+  checked), restarts the program on the new version and keeps the old one for rollback.
 - Every published build needs a new, higher version. Raise `APP_VERSION` in `voyager_build/voyager_license.py`
   and run `build_exe.bat`; the version is built into the EXE. Upload it under **Licensing -> Publish new build** with
   that version and a "What's new" note. Lower or equal versions, and versions that differ from the EXE's own, are

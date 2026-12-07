@@ -334,7 +334,7 @@ class App:
         self.root = root
         self.lm = license_manager
         root.title(APP_TITLE)
-        root.geometry('1180x920')
+        root.geometry('1180x960')
         root.minsize(1020, 720)
         self._jobs = queue.Queue()
         self._busy = 0
@@ -353,7 +353,7 @@ class App:
         # Updates the company admin starts in the portal: checked soon after start, then every 30 minutes
         # (the hourly scheduled task covers the time when this window is closed).
         threading.Thread(target=vsup.register_updater_task, daemon=True).start()
-        self.root.after(20 * 1000, self.periodic_update_check)
+        self.root.after(5 * 1000, self.periodic_update_check)
 
     # -- background work (keeps the window responsive)
     def run_bg(self, work, done=None, busy='Working...', quiet_errors=False):
@@ -440,6 +440,16 @@ class App:
         self.license_label.configure(foreground=('#b00020' if not st.ok else ('#b36b00' if st.warn else '#245a24')))
         root_title = APP_TITLE + (f'  -  {st.organization}' if st.organization else '')
         self.root.title(root_title)
+
+    def show_update_banner(self, info):
+        """Show or hide the update bar from an /update/check answer."""
+        if info and info.get('updateAvailable'):
+            notes = f"  -  {info['releaseNotes']}" if info.get('releaseNotes') else ''
+            self.update_bar_text.set(f"New version {info.get('latestVersion')} is available (you have {vl.APP_VERSION}).{notes}")
+            if not self.update_bar.winfo_ismapped():
+                self.update_bar.pack(fill='x', pady=(0, 4), before=self.nb)
+        elif self.update_bar.winfo_ismapped():
+            self.update_bar.pack_forget()
 
     def periodic_update_check(self):
         try:
@@ -575,6 +585,13 @@ class App:
         ttk.Button(lic, text='License...', command=self.open_license).pack(side='left', padx=8)
         self.status = tk.StringVar(value='Ready.')
         ttk.Label(outer, textvariable=self.status, foreground='#245a24').pack(side='bottom', anchor='w', pady=(6, 0))
+        # "New version available" bar: shown above the tabs while an update is waiting.
+        self.update_bar = tk.Frame(outer, bg='#fff4e0', highlightbackground='#e0a030', highlightthickness=1, padx=10, pady=3)
+        self.update_bar_text = tk.StringVar()
+        tk.Label(self.update_bar, textvariable=self.update_bar_text, bg='#fff4e0', fg='#7a4a00',
+                 font=('Segoe UI', 10, 'bold'), anchor='w', justify='left').pack(side='left', fill='x', expand=True)
+        ttk.Button(self.update_bar, text="What's new", command=lambda: self.nb.select(self.support_tab.page)).pack(side='right', padx=(6, 0))
+        ttk.Button(self.update_bar, text='Update now', command=lambda: self.support_tab.install_update()).pack(side='right')
         self.nb = ttk.Notebook(outer)
         self.nb.pack(fill='both', expand=True)
         page = ttk.Frame(self.nb, padding=8)

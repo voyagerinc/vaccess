@@ -6,6 +6,8 @@
 # Setup (once):
 #   - Server: deploy/.env has VOYAGER_RELEASE_TOKEN (deploy-cloud.sh generates it).
 #   - GitHub: Settings > Secrets and variables > Actions > New repository secret VOYAGER_RELEASE_TOKEN (same value).
+#     Or, until the server has the token: secrets VOYAGER_PUBLISH_EMAIL + VOYAGER_PUBLISH_PASSWORD (a Voyager
+#     platform-admin login without two-factor sign-in).
 #   - Optional variable VOYAGER_PORTAL_URL (default https://vaccess.voyager.co.in).
 name: RDP Server Manager build & publish
 
@@ -82,24 +84,39 @@ jobs:
       - name: Publish to license server
         env:
           RELEASE_TOKEN: ${{ secrets.VOYAGER_RELEASE_TOKEN }}
+          PUBLISH_EMAIL: ${{ secrets.VOYAGER_PUBLISH_EMAIL }}
+          PUBLISH_PASSWORD: ${{ secrets.VOYAGER_PUBLISH_PASSWORD }}
           PORTAL_URL: ${{ vars.VOYAGER_PORTAL_URL || 'https://vaccess.voyager.co.in' }}
           VERSION: ${{ steps.ver.outputs.version }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          if [ -z "$RELEASE_TOKEN" ]; then
-            echo "::warning::Secret VOYAGER_RELEASE_TOKEN is not set - the EXE was built (see artifacts) but not published."
+          # Sign-in: the release token (preferred), or a Voyager platform-admin login without two-factor sign-in.
+          if [ -n "$RELEASE_TOKEN" ]; then
+            auth_header="X-Voyager-Release-Token: $RELEASE_TOKEN"
+          elif [ -n "$PUBLISH_EMAIL" ] && [ -n "$PUBLISH_PASSWORD" ]; then
+            python -c "import json,os;print(json.dumps({'email':os.environ['PUBLISH_EMAIL'],'password':os.environ['PUBLISH_PASSWORD'],'totpCode':None}))" > login.json
+            lcode=$(curl -sS -o login_response.json -w '%{http_code}' --max-time 60               -H 'Content-Type: application/json' --data-binary @login.json "$PORTAL_URL/api/auth/login")
+            rm -f login.json
+            access=$(python -c "import json;print(json.load(open('login_response.json')).get('accessToken') or '')" 2>/dev/null || true)
+            rm -f login_response.json
+            if [ -z "$access" ]; then
+              echo "::error::Sign-in as VOYAGER_PUBLISH_EMAIL failed (HTTP $lcode). Check the password, and that the account is a Voyager platform admin without two-factor sign-in."
+              exit 1
+            fi
+            echo "::add-mask::$access"
+            auth_header="Authorization: Bearer $access"
+          else
+            echo "::warning::No publish credentials: set secret VOYAGER_RELEASE_TOKEN, or VOYAGER_PUBLISH_EMAIL + VOYAGER_PUBLISH_PASSWORD. The EXE was built (see artifacts) but not published."
             exit 0
           fi
           notes=$(printf '%s' "${COMMIT_MESSAGE:-Built by GitHub Actions}" | head -n 1 | cut -c1-500)
-          code=$(curl -sS -o response.json -w '%{http_code}' --max-time 600 \
-            -H "X-Voyager-Release-Token: $RELEASE_TOKEN" \
-            -F "file=@dist/Voyager_RemoteApp_Server_Manager.exe;type=application/octet-stream" \
-            --form-string "version=$VERSION" \
-            --form-string "notes=$notes" \
-            "$PORTAL_URL/api/downloads/remoteapp-server-manager")
+          code=$(curl -sS -o response.json -w '%{http_code}' --max-time 600             -H "$auth_header"             -F "file=@dist/Voyager_RemoteApp_Server_Manager.exe;type=application/octet-stream"             --form-string "version=$VERSION"             --form-string "notes=$notes"             "$PORTAL_URL/api/downloads/remoteapp-server-manager")
           body=$(cat response.json 2>/dev/null || true)
-          case "$code" in
-            200) echo "::notice::Published Server Manager $VERSION to $PORTAL_URL" ;;
-            409) echo "::notice::Server Manager $VERSION is already published. Raise APP_VERSION in voyager_build/voyager_license.py to release a new build." ;;
-            *)   echo "::error::Publish failed (HTTP $code): $body"; exit 1 ;;
-          esac
+          if [ "$code" = "200" ]; then
+            echo "::notice::Published Server Manager $VERSION to $PORTAL_URL - customers see \"Update now\" in their Server Manager."
+          elif [ "$code" = "409" ] || { [ "$code" = "400" ] && printf '%s' "$body" | grep -q 'not newer'; }; then
+            echo "::notice::Server Manager $VERSION is already published. Raise APP_VERSION in voyager_build/voyager_license.py to release a new build."
+          else
+            echo "::error::Publish failed (HTTP $code): $body"
+            exit 1
+          fi

@@ -786,6 +786,7 @@ class SupportTab:
         self.app = app
         self.tickets = []
         page = ttk.Frame(nb, padding=8)
+        self.page = page
         nb.add(page, text='Support & Updates')
 
         upd = ttk.LabelFrame(page, text='Software updates from Voyager', padding=8)
@@ -857,6 +858,9 @@ class SupportTab:
     def check_update(self, quiet=False):
         def done(info):
             self.update_info = info
+            banner = getattr(self.app, 'show_update_banner', None)
+            if banner:
+                banner(info)
             if info.get('updateAvailable'):
                 notes = f"  -  {info['releaseNotes']}" if info.get('releaseNotes') else ''
                 self.upd_text.set(f"Installed version: {vl.APP_VERSION}   ->   new version {info.get('latestVersion')} available "
