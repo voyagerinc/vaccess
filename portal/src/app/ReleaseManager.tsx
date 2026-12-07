@@ -107,7 +107,7 @@ export function ReleaseManager({
       <span
         key={v}
         className={`mr-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] ${
-          isNewerVersion(released, v) ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/15 text-emerald-300"
+          isNewerVersion(released, v) ? "bg-amber-500/20 text-amber-700" : "bg-emerald-500/15 text-emerald-700"
         }`}
       >
         v{v} × {n}
@@ -115,11 +115,11 @@ export function ReleaseManager({
     ));
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-5">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold">VPN server agent &amp; client app updates</h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
             Release new versions of the VPN server software and the client app from this license server. Server agents
             update themselves (checksum verified, rollback if the service does not start). Client apps show an
             <strong> Update</strong> button and update themselves.
@@ -127,63 +127,63 @@ export function ReleaseManager({
         </div>
         <button
           onClick={load}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-800"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Refresh
         </button>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-4 text-xs">
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-slate-400">Released to customers</div>
-          <div className="text-lg font-bold text-sky-300">{released ? `v${released}` : "-"}</div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="text-slate-500">Released to customers</div>
+          <div className="text-lg font-bold text-sky-700">{released ? `v${released}` : "-"}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-slate-400">Built on this server</div>
-          <div className={`text-lg font-bold ${canRelease ? "text-amber-300" : "text-slate-200"}`}>
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="text-slate-500">Built on this server</div>
+          <div className={`text-lg font-bold ${canRelease ? "text-amber-700" : "text-slate-800"}`}>
             {built ? `v${built}` : "not built"}
           </div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-slate-400">Server agents (all customers)</div>
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="text-slate-500">Server agents (all customers)</div>
           <div className="text-lg font-bold">{fleet?.devices ?? "-"}</div>
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-          <div className="text-slate-400">Outdated / update queued</div>
-          <div className="text-lg font-bold text-amber-300">
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="text-slate-500">Outdated / update queued</div>
+          <div className="text-lg font-bold text-amber-700">
             {fleet ? `${fleet.outdated} / ${fleet.updatesQueued}` : "-"}
           </div>
         </div>
       </div>
 
-      <form onSubmit={release} className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-3 text-xs">
+      <form onSubmit={release} className="rounded-lg border border-slate-200 bg-white p-4 space-y-3 text-xs">
         <div className="font-semibold text-sm flex items-center gap-2">
-          <Rocket className="w-4 h-4 text-sky-400" /> Release a new version
+          <Rocket className="w-4 h-4 text-sky-600" /> Release a new version
         </div>
         {!built && (
-          <p className="text-slate-400">
+          <p className="text-slate-500">
             No packages are built on this server yet. Deploy with <strong>Pull from GitHub &amp; Restart Services</strong>.
           </p>
         )}
         {built && !canRelease && (
-          <p className="text-slate-400">
-            v{built} is already released. To release a new version: raise <code className="text-sky-300">VoyagerClientVersion</code>{" "}
-            in <code className="text-sky-300">Directory.Build.props</code>, push to GitHub, then click{" "}
+          <p className="text-slate-500">
+            v{built} is already released. To release a new version: raise <code className="text-sky-700">VoyagerClientVersion</code>{" "}
+            in <code className="text-sky-700">Directory.Build.props</code>, push to GitHub, then click{" "}
             <strong>Pull from GitHub &amp; Restart Services</strong> above. The new version appears here, ready to release.
           </p>
         )}
         {canRelease && (
           <>
-            <p className="text-slate-300">
+            <p className="text-slate-700">
               v{built} is built and ready. Customers now get v{released}.
             </p>
             <input
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="What's new (shown to users in the client app)"
-              className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+              className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm"
             />
-            <label className="flex items-center gap-2 text-slate-300">
+            <label className="flex items-center gap-2 text-slate-700">
               <input type="checkbox" checked={autoUpdate} onChange={(e) => setAutoUpdate(e.target.checked)} />
               Update all customers&apos; server agents automatically
             </label>
@@ -203,7 +203,7 @@ export function ReleaseManager({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-3">
               <span className="font-semibold text-sm">Customers&apos; versions</span>
-              <label className="flex items-center gap-2 text-slate-300">
+              <label className="flex items-center gap-2 text-slate-700">
                 <input
                   type="checkbox"
                   checked={fleet.autoUpdateEnabled}
@@ -221,9 +221,9 @@ export function ReleaseManager({
               Update all outdated ({fleet.outdated})
             </button>
           </div>
-          <div className="overflow-hidden rounded-lg border border-slate-800">
+          <div className="overflow-hidden rounded-lg border border-slate-200">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 uppercase">
+              <thead className="bg-white text-slate-500 uppercase">
                 <tr>
                   <th className="p-3">Customer</th>
                   <th className="p-3">Server agents</th>
@@ -231,7 +231,7 @@ export function ReleaseManager({
                   <th className="p-3 text-right"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-100">
                 {fleet.customers.length === 0 && (
                   <tr>
                     <td colSpan={4} className="p-3 text-slate-500">
@@ -241,10 +241,10 @@ export function ReleaseManager({
                 )}
                 {fleet.customers.map((c) => (
                   <tr key={c.organizationId}>
-                    <td className="p-3 font-medium text-white">{c.organizationName}</td>
+                    <td className="p-3 font-medium text-slate-900">{c.organizationName}</td>
                     <td className="p-3">
                       {c.devices}
-                      {c.outdated > 0 && <span className="text-amber-300"> · {c.outdated} outdated</span>}
+                      {c.outdated > 0 && <span className="text-amber-700"> · {c.outdated} outdated</span>}
                     </td>
                     <td className="p-3">{versionChips(c.versions)}</td>
                     <td className="p-3 text-right">
@@ -252,7 +252,7 @@ export function ReleaseManager({
                         <button
                           disabled={busy}
                           onClick={() => pushUpdate(c.organizationId, c.organizationName)}
-                          className="rounded border border-slate-700 px-2.5 py-1 text-sky-300 hover:bg-slate-800"
+                          className="rounded border border-slate-300 px-2.5 py-1 text-sky-700 hover:bg-slate-100"
                         >
                           Update {c.outdated}
                         </button>
@@ -269,9 +269,9 @@ export function ReleaseManager({
       {history.length > 0 && (
         <div className="space-y-2">
           <div className="font-semibold text-sm">Release history</div>
-          <div className="overflow-hidden rounded-lg border border-slate-800">
+          <div className="overflow-hidden rounded-lg border border-slate-200">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 uppercase">
+              <thead className="bg-white text-slate-500 uppercase">
                 <tr>
                   <th className="p-3">Version</th>
                   <th className="p-3">Notes</th>
@@ -279,18 +279,18 @@ export function ReleaseManager({
                   <th className="p-3">By</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-100">
                 {history.map((h, i) => (
                   <tr key={`${h.version}-${i}`}>
                     <td className="p-3 font-mono">
                       v{h.version}
                       {h.isCurrent && (
-                        <span className="ml-2 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-300">current</span>
+                        <span className="ml-2 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-700">current</span>
                       )}
                     </td>
-                    <td className="p-3 text-slate-300">{h.releaseNotes}</td>
-                    <td className="p-3 text-slate-400">{new Date(h.releasedAt).toLocaleString()}</td>
-                    <td className="p-3 text-slate-400">{h.releasedByEmail}</td>
+                    <td className="p-3 text-slate-700">{h.releaseNotes}</td>
+                    <td className="p-3 text-slate-500">{new Date(h.releasedAt).toLocaleString()}</td>
+                    <td className="p-3 text-slate-500">{h.releasedByEmail}</td>
                   </tr>
                 ))}
               </tbody>

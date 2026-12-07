@@ -19,10 +19,10 @@ SMTP_FROM=no-reply@your-domain`;
 function Tag({ kind, children }: { kind: "vpn" | "rdp" | "both"; children: React.ReactNode }) {
   const cls =
     kind === "vpn"
-      ? "bg-sky-500/15 text-sky-300"
+      ? "bg-sky-500/15 text-sky-700"
       : kind === "rdp"
-        ? "bg-rose-500/15 text-rose-300"
-        : "bg-slate-700/60 text-slate-200";
+        ? "bg-rose-500/15 text-rose-700"
+        : "bg-violet-500/15 text-violet-700";
   return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${cls}`}>{children}</span>;
 }
 
@@ -42,22 +42,22 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-        <h3 className="font-semibold text-base text-white flex items-center gap-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sky-600 text-xs font-bold">{n}</span>
+        <h3 className="font-semibold text-base text-slate-900 flex items-center gap-3">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sky-600 text-xs font-bold text-white">{n}</span>
           {title}
         </h3>
         {go && (
           <button
             onClick={() => onGo(go)}
-            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 px-3 py-1.5 text-xs text-sky-300 hover:bg-sky-500/10"
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 px-3 py-1.5 text-xs text-sky-700 hover:bg-sky-500/10"
           >
             {goLabel} <ArrowRight className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
-      <div className="text-sm text-slate-300 space-y-3">{children}</div>
+      <div className="text-sm text-slate-700 space-y-3">{children}</div>
     </section>
   );
 }
@@ -68,7 +68,7 @@ function Steps({ children }: { children: React.ReactNode }) {
 
 function Note({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-r-lg border-l-4 border-slate-600 bg-slate-950/60 px-3 py-2 text-xs text-slate-400">{children}</div>
+    <div className="rounded-r-lg border-l-4 border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500">{children}</div>
   );
 }
 
@@ -78,10 +78,10 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
 
   return (
     <div className="space-y-5 max-w-5xl">
-      <div className="rounded-xl border border-sky-500/30 bg-gradient-to-br from-sky-950/60 to-slate-900 p-6">
-        <div className="text-xs font-bold uppercase tracking-wider text-sky-400 mb-1">Voyager&apos;s part</div>
-        <h2 className="text-xl font-bold text-white mb-2">Sysadmin guide: from new customer to connected staff</h2>
-        <p className="text-sm text-slate-300 max-w-3xl">
+      <div className="rounded-xl border border-sky-500/30 bg-gradient-to-br from-sky-50 to-white p-6">
+        <div className="text-xs font-bold uppercase tracking-wider text-sky-600 mb-1">Voyager&apos;s part</div>
+        <h2 className="text-xl font-bold text-slate-900 mb-2">Sysadmin guide: from new customer to connected staff</h2>
+        <p className="text-sm text-slate-700 max-w-3xl">
           You issue the license and the company admin login. The customer&apos;s admin installs the software and creates their
           staff logins. Staff then connect from anywhere. Two products are licensed separately: a customer can buy{" "}
           <Tag kind="vpn">VPN</Tag> Remote Access (no port forwarding), <Tag kind="rdp">RDP</Tag> RemoteApp Server
@@ -93,11 +93,11 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
             ["Customer admin", "Installs server software, publishes programs, adds users"],
             ["Staff", "Install the client once, then click to work"],
           ].map(([who, what], i) => (
-            <div key={who} className="rounded-lg border border-slate-700 bg-slate-950/60 p-3">
-              <div className="font-semibold text-white">
+            <div key={who} className="rounded-lg border border-slate-300 bg-slate-50 p-3">
+              <div className="font-semibold text-slate-900">
                 {i + 1}. {who}
               </div>
-              <div className="text-slate-400">{what}</div>
+              <div className="text-slate-500">{what}</div>
             </div>
           ))}
         </div>
@@ -138,9 +138,9 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
       <Section n={2} title="RDP Server Manager: publish builds and updates" go="licensing" goLabel="Publish a build" onGo={onNavigate}>
         <Steps>
           <li>
-            Raise <code className="text-sky-300">APP_VERSION</code> in{" "}
-            <code className="text-sky-300">voyager_build\voyager_license.py</code>, then build the EXE with{" "}
-            <code className="text-sky-300">voyager_build\build_exe.bat</code>. The version is built into the EXE.
+            Raise <code className="text-sky-700">APP_VERSION</code> in{" "}
+            <code className="text-sky-700">voyager_build\voyager_license.py</code>, then build the EXE with{" "}
+            <code className="text-sky-700">voyager_build\build_exe.bat</code>. The version is built into the EXE.
           </li>
           <li>
             Upload it at <strong>Licensing → Publish new build (vendor only)</strong> with the same version number and a
@@ -171,8 +171,8 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
       <Section n={3} title="VPN server agent & client app: versions and updates" go="system" goLabel="Open System" onGo={onNavigate}>
         <Steps>
           <li>
-            Raise <code className="text-sky-300">VoyagerClientVersion</code> in{" "}
-            <code className="text-sky-300">Directory.Build.props</code> and push to GitHub.
+            Raise <code className="text-sky-700">VoyagerClientVersion</code> in{" "}
+            <code className="text-sky-700">Directory.Build.props</code> and push to GitHub.
           </li>
           <li>
             <strong>System &amp; Relays → Pull from GitHub &amp; Restart Services</strong>. The new version appears as{" "}
@@ -228,8 +228,8 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
       </Section>
 
       <Section n={6} title="One-time cloud server setup" go="system" goLabel="Open System" onGo={onNavigate}>
-        <p className="text-xs text-slate-400">
-          In <code className="text-sky-300">deploy/.env</code> on the cloud server. The admin password is re-applied on every
+        <p className="text-xs text-slate-500">
+          In <code className="text-sky-700">deploy/.env</code> on the cloud server. The admin password is re-applied on every
           restart, so this also fixes a forgotten sysadmin password.
         </p>
         <div className="relative">
@@ -241,16 +241,16 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
                 setTimeout(() => setCopied(false), 1500);
               })
             }
-            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
+            className="absolute right-2 top-2 inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-100"
           >
             <Copy className="w-3 h-3" /> {copied ? "Copied" : "Copy"}
           </button>
-          <pre className="overflow-x-auto rounded-lg bg-slate-950 border border-slate-800 p-4 text-xs text-slate-200">{ENV_SETUP}</pre>
+          <pre className="overflow-x-auto rounded-lg bg-white border border-slate-200 p-4 text-xs text-slate-800">{ENV_SETUP}</pre>
         </div>
         <Steps>
           <li>
             <strong>System &amp; Relays → Pull from GitHub &amp; Restart Services</strong> (or{" "}
-            <code className="text-sky-300">./deploy-cloud.sh</code>). This builds the VPN server and client software.
+            <code className="text-sky-700">./deploy-cloud.sh</code>). This builds the VPN server and client software.
           </li>
           <li>Publish the RDP Server Manager build (step 2).</li>
         </Steps>
@@ -259,13 +259,13 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
       <Section n={7} title="Common customer messages and fixes" onGo={onNavigate}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="text-slate-400 uppercase">
+            <thead className="text-slate-500 uppercase">
               <tr>
                 <th className="py-2 pr-3">Message</th>
                 <th className="py-2 pr-3">Fix</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-100">
               {[
                 ["This company has no VPN license (RDP only)", "Generate a VPN key with the same email"],
                 ["License device limit reached (x/y)", "Customer revokes an unused device, or issue a key with a higher limit"],
@@ -275,8 +275,8 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
                 ["User forgot their password", "Users & RBAC → Customer accounts → Reset password"],
               ].map(([m, f]) => (
                 <tr key={m}>
-                  <td className="py-2 pr-3 font-semibold text-slate-200">{m}</td>
-                  <td className="py-2 pr-3 text-slate-400">{f}</td>
+                  <td className="py-2 pr-3 font-semibold text-slate-800">{m}</td>
+                  <td className="py-2 pr-3 text-slate-500">{f}</td>
                 </tr>
               ))}
             </tbody>

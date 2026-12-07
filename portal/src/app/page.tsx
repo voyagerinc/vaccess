@@ -854,16 +854,71 @@ export default function VoyagerAdminPortal() {
 
   if (!auth?.accessToken) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 p-6">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
-          <div className="flex items-center gap-2 text-sky-400 text-xs font-bold tracking-wider uppercase mb-2">
-            <Shield className="w-4 h-4" /> Voyager Remote Access
+      <div className="min-h-screen flex bg-white">
+        {/* Brand panel */}
+        <div className="relative hidden lg:flex w-1/2 flex-col justify-between overflow-hidden bg-navy p-12 text-white">
+          <div
+            className="pointer-events-none absolute -left-32 top-1/4 h-[480px] w-[480px] rounded-full opacity-40 blur-3xl"
+            style={{ background: "radial-gradient(circle, #0052cc 0%, transparent 70%)" }}
+          />
+          <div
+            className="pointer-events-none absolute -right-24 bottom-0 h-[360px] w-[360px] rounded-full opacity-20 blur-3xl"
+            style={{ background: "radial-gradient(circle, #06b6d4 0%, transparent 70%)" }}
+          />
+          <div className="relative flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600">
+              <Shield className="h-5 w-5" />
+            </div>
+            <span className="text-xl font-bold tracking-tight">Voyager Remote Access</span>
           </div>
-          <h1 className="text-2xl font-bold text-white mb-1">
-            {recovery ? "Reset Password" : isRegisterMode ? "Create Organization" : "Admin Portal Sign In"}
+
+          <div className="relative max-w-md">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-brand-600/40 bg-brand-600/20 px-3 py-1.5 text-xs font-medium text-brand-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand-300" /> Zero-trust WireGuard overlay
+            </div>
+            <h2 className="text-5xl font-bold leading-tight">
+              Secure every desktop.
+              <br />
+              <span className="text-cyan-400">Reach it from anywhere.</span>
+            </h2>
+            <p className="mt-6 text-lg leading-relaxed text-slate-400">
+              Manage devices, RDP servers, access policies, MFA and licences from one admin portal.
+            </p>
+            <div className="mt-10 grid grid-cols-3 gap-3">
+              {[
+                ["WireGuard", "Encrypted overlay"],
+                ["RemoteApp", "Published apps"],
+                ["TOTP MFA", "Per-user security"],
+              ].map(([title, sub]) => (
+                <div key={title} className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+                  <div className="text-sm font-bold">{title}</div>
+                  <div className="text-xs text-slate-400">{sub}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative text-xs text-slate-500">© Voyager · Secure remote access platform</div>
+        </div>
+
+        {/* Form panel */}
+        <div className="flex flex-1 items-center justify-center p-6 sm:p-12">
+        <div className="w-full max-w-md">
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white">
+              <Shield className="h-5 w-5" />
+            </div>
+            <span className="text-lg font-bold">Voyager Remote Access</span>
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900 mb-1">
+            {recovery ? "Reset password" : isRegisterMode ? "Create your organization" : "Welcome back"}
           </h1>
-          <p className="text-sm text-slate-400 mb-6">
-            Manage private WireGuard overlay devices, policies, MFA, and RDP access.
+          <p className="text-sm text-slate-500 mb-8">
+            {recovery
+              ? "We'll email you a code to set a new password."
+              : isRegisterMode
+              ? "Set up a new organization and its first admin."
+              : "Sign in to your admin account"}
           </p>
 
           {recovery ? (
@@ -882,7 +937,7 @@ export default function VoyagerAdminPortal() {
               />
               <button
                 onClick={() => setRecovery(null)}
-                className="mt-5 text-xs text-sky-400 hover:underline"
+                className="mt-5 text-xs text-sky-600 hover:underline"
               >
                 Back to Sign In
               </button>
@@ -890,12 +945,12 @@ export default function VoyagerAdminPortal() {
           ) : (
           <>
           {error && (
-            <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700">
               {error}
             </div>
           )}
           {loginNotice && !isRegisterMode && (
-            <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+            <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">
               {loginNotice}
             </div>
           )}
@@ -904,18 +959,18 @@ export default function VoyagerAdminPortal() {
             {isRegisterMode && (
               <>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Full Name</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Full Name</label>
                   <input
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Organization Name</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Organization Name</label>
                   <input
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                     value={orgName}
                     onChange={(e) => setOrgName(e.target.value)}
                     required
@@ -925,10 +980,10 @@ export default function VoyagerAdminPortal() {
             )}
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Email</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Email</label>
               <input
                 type="email"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -936,10 +991,10 @@ export default function VoyagerAdminPortal() {
             </div>
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Password</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
               <input
                 type="password"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -948,11 +1003,11 @@ export default function VoyagerAdminPortal() {
 
             {mfaRequired && (
               <div>
-                <label className="block text-xs text-amber-400 mb-1">
+                <label className="block text-sm font-medium text-amber-700 mb-1.5">
                   TOTP 6-Digit MFA Code
                 </label>
                 <input
-                  className="w-full rounded-lg border border-amber-500/50 bg-slate-950 px-3 py-2 text-sm text-white"
+                  className="w-full rounded-lg border border-amber-500/50 bg-white px-3.5 py-2.5 text-sm text-slate-900"
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value)}
                   placeholder="123456"
@@ -963,19 +1018,19 @@ export default function VoyagerAdminPortal() {
 
             <button
               type="submit"
-              className="w-full rounded-lg bg-sky-600 hover:bg-sky-500 py-2.5 text-sm font-semibold text-white transition"
+              className="w-full rounded-lg bg-sky-600 hover:bg-sky-700 py-3 text-sm font-semibold text-white shadow-sm shadow-brand-600/30 transition"
             >
               {isRegisterMode ? "Create Organization" : "Sign In"}
             </button>
           </form>
 
-          <div className="mt-5 flex items-center justify-between text-xs text-slate-400">
+          <div className="mt-5 flex items-center justify-between text-sm text-slate-500">
             <button
               onClick={() => {
                 setIsRegisterMode(!isRegisterMode);
                 setError(null);
               }}
-              className="text-sky-400 hover:underline"
+              className="text-sky-600 hover:underline"
             >
               {isRegisterMode ? "Back to Sign In" : "Create new organization"}
             </button>
@@ -986,15 +1041,16 @@ export default function VoyagerAdminPortal() {
                   setError(null);
                   setLoginNotice(null);
                 }}
-                className="text-sky-400 hover:underline"
+                className="text-sky-600 hover:underline"
               >
                 Forgot password?
               </button>
             )}
           </div>
-          <div className="mt-2 text-right text-[10px] text-slate-600">API: {API_BASE}</div>
+          <div className="mt-8 border-t border-slate-100 pt-4 text-center text-[10px] text-slate-400">API: {API_BASE}</div>
           </>
           )}
+        </div>
         </div>
       </div>
     );
@@ -1016,24 +1072,26 @@ export default function VoyagerAdminPortal() {
   const pendingCount = devices.filter((d) => d.status === 0).length;
 
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
+    <div className="h-screen flex bg-[#f5f7fb] text-slate-900">
       {/* Sidebar */}
-      <aside className="w-64 border-r border-slate-800 bg-slate-900/70 flex flex-col justify-between p-4">
+      <aside className="w-64 shrink-0 bg-navy text-slate-300 flex flex-col justify-between p-4 overflow-y-auto">
         <div>
-          <div className="flex items-center gap-2.5 px-2 py-2 mb-6">
-            <Shield className="w-6 h-6 text-sky-400" />
+          <div className="flex items-center gap-3 px-2 py-2 mb-7">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-lg shadow-brand-600/30">
+              <Shield className="w-5 h-5" />
+            </div>
             <div>
-              <div className="font-bold text-sm tracking-wide">VOYAGER</div>
+              <div className="font-bold text-[15px] tracking-tight text-white">Voyager</div>
               <div className="text-[11px] text-slate-400">Remote Access Portal</div>
             </div>
           </div>
 
-          <div className="mb-5">
-            <label className="text-[11px] text-slate-400 uppercase px-2 block mb-1">
+          <div className="mb-6">
+            <label className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase px-2 block mb-1.5">
               Organization
             </label>
             <select
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
+              className="w-full rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-xs text-white [&>option]:text-slate-900"
               value={activeOrgId}
               onChange={(e) => handleSwitchOrg(e.target.value)}
             >
@@ -1062,10 +1120,10 @@ export default function VoyagerAdminPortal() {
               <button
                 key={key}
                 onClick={() => setTab(key)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition ${
                   tab === key
-                    ? "bg-sky-600/20 text-sky-300 font-medium border border-sky-500/30"
-                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                    ? "bg-brand-600 text-white font-semibold shadow-lg shadow-brand-600/25"
+                    : "text-slate-400 hover:bg-white/5 hover:text-white"
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -1075,21 +1133,24 @@ export default function VoyagerAdminPortal() {
           </nav>
         </div>
 
-        <div className="border-t border-slate-800 pt-4 space-y-2">
-          <div className="px-2 text-xs text-slate-400 truncate">
-            {auth.user?.email}
+        <div className="border-t border-white/10 pt-4 space-y-1">
+          <div className="flex items-center gap-2.5 px-2 pb-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-cyan-500 text-xs font-bold uppercase text-white">
+              {(auth.user?.email ?? "?").slice(0, 1)}
+            </div>
+            <div className="min-w-0 text-xs text-slate-300 truncate">{auth.user?.email}</div>
           </div>
           {!auth.user?.mfaEnabled && (
             <button
               onClick={handleStartMfaSetup}
-              className="w-full text-left px-2 py-1.5 text-xs text-amber-400 hover:bg-slate-800 rounded"
+              className="w-full text-left px-2 py-1.5 text-xs text-amber-400 hover:bg-white/5 rounded"
             >
               Enable TOTP MFA
             </button>
           )}
           <button
             onClick={() => setChangingPassword(true)}
-            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-white/5 rounded"
           >
             <KeyRound className="w-3.5 h-3.5" /> Change password
           </button>
@@ -1101,7 +1162,7 @@ export default function VoyagerAdminPortal() {
               setNotice(null);
               setAuth(null);
             }}
-            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-slate-400 hover:text-white hover:bg-white/5 rounded"
           >
             <LogOut className="w-3.5 h-3.5" /> Sign Out
           </button>
@@ -1109,29 +1170,35 @@ export default function VoyagerAdminPortal() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 overflow-y-auto">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold capitalize">
-            {tab === "overview" ? "Operations Dashboard" : tab === "guide" ? "Sysadmin Guide" : tab}
-          </h2>
+      <main className="flex-1 overflow-y-auto">
+        <div className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/85 px-8 py-4 backdrop-blur">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-brand-600">
+              {auth.organizations.find((o) => o.organizationId === activeOrgId)?.organizationName ?? "Voyager"}
+            </div>
+            <h2 className="text-2xl font-bold tracking-tight capitalize">
+              {tab === "overview" ? "Operations Dashboard" : tab === "guide" ? "Sysadmin Guide" : tab}
+            </h2>
+          </div>
           <div className="flex items-center gap-2">
             <button
               onClick={handleExportDiagnostics}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs hover:bg-slate-800"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium hover:bg-slate-50"
             >
               <Download className="w-3.5 h-3.5" /> Export Redacted Diagnostics
             </button>
             <button
               onClick={loadDashboardData}
-              className="flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-medium text-white"
+              className="flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-brand-600/30"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Refresh
             </button>
           </div>
         </div>
+        <div className="p-8">
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-300 flex justify-between">
+          <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-700 flex justify-between">
             <span>{error}</span>
             <button onClick={() => setError(null)} className="text-xs underline">
               Dismiss
@@ -1139,7 +1206,7 @@ export default function VoyagerAdminPortal() {
           </div>
         )}
         {notice && (
-          <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300 flex justify-between">
+          <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-700 flex justify-between">
             <span>{notice}</span>
             <button onClick={() => setNotice(null)} className="text-xs underline">
               Dismiss
@@ -1193,17 +1260,17 @@ export default function VoyagerAdminPortal() {
         )}
 
         {mfaSetup && (
-          <div className="mb-6 rounded-xl border border-amber-500/40 bg-slate-900 p-5">
-            <h3 className="font-semibold text-amber-300 mb-2">
+          <div className="mb-6 rounded-xl border border-amber-500/40 bg-white p-5">
+            <h3 className="font-semibold text-amber-700 mb-2">
               Complete TOTP MFA Setup
             </h3>
-            <p className="text-xs text-slate-300 mb-2">
+            <p className="text-xs text-slate-700 mb-2">
               Add this secret key to Microsoft Authenticator / Google Authenticator:{" "}
-              <code className="bg-slate-950 px-2 py-1 rounded text-sky-300">
+              <code className="bg-white px-2 py-1 rounded text-sky-700">
                 {mfaSetup.secretBase32}
               </code>
             </p>
-            <p className="text-xs text-slate-400 mb-3">
+            <p className="text-xs text-slate-500 mb-3">
               Recovery codes: {mfaSetup.recoveryCodes.join(", ")}
             </p>
             <div className="flex gap-2">
@@ -1211,7 +1278,7 @@ export default function VoyagerAdminPortal() {
                 value={mfaVerifyInput}
                 onChange={(e) => setMfaVerifyInput(e.target.value)}
                 placeholder="Enter 6-digit code"
-                className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
               />
               <button
                 onClick={handleVerifyMfa}
@@ -1239,25 +1306,25 @@ export default function VoyagerAdminPortal() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <h3 className="font-semibold mb-3 text-sm">Recent RDP Connections</h3>
                 <div className="space-y-2 text-xs">
                   {connectionEvents.slice(0, 6).map((c) => (
                     <div
                       key={c.id}
-                      className="flex items-center justify-between border-b border-slate-800/80 pb-2"
+                      className="flex items-center justify-between border-b border-slate-200 pb-2"
                     >
                       <div>
-                        <span className="font-medium text-white">{c.userEmail}</span>{" "}
-                        <span className="text-slate-400">
+                        <span className="font-medium text-slate-900">{c.userEmail}</span>{" "}
+                        <span className="text-slate-500">
                           → {c.targetDeviceName} ({CONNECTION_TYPE_LABELS[c.connectionType]})
                         </span>
                       </div>
                       <span
                         className={
                           c.result === "Authorized"
-                            ? "text-emerald-400"
-                            : "text-red-400"
+                            ? "text-emerald-600"
+                            : "text-red-600"
                         }
                       >
                         {c.result}
@@ -1270,18 +1337,18 @@ export default function VoyagerAdminPortal() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <h3 className="font-semibold mb-3 text-sm">
                   Control Plane & Relay Health
                 </h3>
                 {health && (
                   <div className="space-y-2 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Control API</span>
-                      <span className="text-emerald-400">{health.status}</span>
+                      <span className="text-slate-500">Control API</span>
+                      <span className="text-emerald-600">{health.status}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Database</span>
+                      <span className="text-slate-500">Database</span>
                       <span>
                         {health.databaseProvider} ({health.databaseHealthy ? "Healthy" : "Down"})
                       </span>
@@ -1289,12 +1356,12 @@ export default function VoyagerAdminPortal() {
                     {health.relays.map((r) => (
                       <div
                         key={r.name}
-                        className="flex justify-between border-t border-slate-800 pt-2"
+                        className="flex justify-between border-t border-slate-200 pt-2"
                       >
-                        <span className="text-slate-300">
+                        <span className="text-slate-700">
                           {r.name} ({r.endpoint})
                         </span>
-                        <span className={r.healthy ? "text-emerald-400" : "text-amber-400"}>
+                        <span className={r.healthy ? "text-emerald-600" : "text-amber-600"}>
                           {r.healthy ? "Online" : "Stale"} · {r.activeSessions} sessions
                         </span>
                       </div>
@@ -1310,27 +1377,27 @@ export default function VoyagerAdminPortal() {
         {tab === "devices" && (
           <div className="space-y-6">
             {license && !vpnLicensed && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-300">
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-700">
                 Devices belong to the <strong>VPN</strong> product, and your company has no VPN license (RDP only).
                 Servers and laptops cannot be enrolled until a VPN license key is activated under Licensing.
               </div>
             )}
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-5">
               <div>
                 <h3 className="font-semibold text-sm">
                   Download Software (Server / Target PC &amp; Remote Laptop)
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-slate-500 mt-1">
                   Download and run the installer on the target office server/desktop, and install the Remote Client on your laptop.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2.5">
-                  <div className="text-xs font-semibold text-sky-300 uppercase tracking-wide">
+                <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
+                  <div className="text-xs font-semibold text-sky-700 uppercase tracking-wide">
                     1. Target Server / Office Computer
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Runs unattended as a Windows Service so this server/desktop can be accessed via RDP without a static IP.
                   </p>
                   <a
@@ -1342,23 +1409,23 @@ export default function VoyagerAdminPortal() {
                       ? "Download Pre-Configured Server Installer (.zip)"
                       : "Download Server Installer (.zip)"}
                   </a>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-500">
                     Extract the zip and double-click <code>Install-VoyagerServer.cmd</code>.
                   </div>
                   <div className="text-[11px] text-slate-500">
                     To remove Voyager (VPN and/or RDP Server Manager):{" "}
-                    <a href={`${getApiBase()}/api/downloads/uninstaller.zip`} className="text-sky-400 hover:underline">
+                    <a href={`${getApiBase()}/api/downloads/uninstaller.zip`} className="text-sky-600 hover:underline">
                       Download Uninstaller (.zip)
                     </a>
                     , extract it and double-click <code>Uninstall-Voyager.cmd</code>.
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2.5">
-                  <div className="text-xs font-semibold text-emerald-300 uppercase tracking-wide">
+                <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
+                  <div className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">
                     2. Remote Laptop / Travel Client
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500">
                     Install on any Windows laptop to sign in from anywhere and launch RDP to your approved servers.
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -1370,20 +1437,20 @@ export default function VoyagerAdminPortal() {
                     </a>
                     <a
                       href={`${getApiBase()}/api/downloads/remote-client.zip`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-3 py-2 text-xs font-medium text-slate-800"
                     >
                       <Download className="w-3.5 h-3.5" /> .zip
                     </a>
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-500">
                     Double-click <code>Voyager.Desktop.exe</code>, sign in with the login ID &amp; password you create under{" "}
                     <strong>Users</strong>, and click <strong>Connect via RDP</strong>.
                   </div>
                 </div>
               </div>
 
-              <div className="border-t border-slate-800 pt-4">
-                <div className="text-xs font-semibold text-slate-300 mb-2">
+              <div className="border-t border-slate-200 pt-4">
+                <div className="text-xs font-semibold text-slate-700 mb-2">
                   Generate Server Enrollment Token (Optional: auto-embeds into the Server Installer download above)
                 </div>
                 <form onSubmit={handleCreateToken} className="flex flex-wrap gap-3 items-center">
@@ -1391,9 +1458,9 @@ export default function VoyagerAdminPortal() {
                   value={newTokenLabel}
                   onChange={(e) => setNewTokenLabel(e.target.value)}
                   placeholder="Token label"
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
                 />
-                <label className="flex items-center gap-2 text-xs text-slate-300">
+                <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input
                     type="checkbox"
                     checked={newTokenAutoApprove}
@@ -1411,24 +1478,24 @@ export default function VoyagerAdminPortal() {
               </div>
 
               {createdRawToken && (
-                <div className="mt-4 rounded-lg border border-sky-500/40 bg-slate-950 p-3 text-xs space-y-2">
-                  <div className="text-sky-300 font-semibold">
+                <div className="mt-4 rounded-lg border border-sky-500/40 bg-white p-3 text-xs space-y-2">
+                  <div className="text-sky-700 font-semibold">
                     Enrollment Token: <code>{createdRawToken}</code>
                   </div>
-                  <div className="text-slate-300">
+                  <div className="text-slate-700">
                     Click <strong>Download Pre-Configured Server Installer (.zip)</strong> above — this token is already embedded inside the download, or copy it below if running <code>Install-VoyagerServer.cmd</code> manually.
                   </div>
                   <div className="flex flex-wrap items-center gap-4 pt-1">
                     <button
                       type="button"
                       onClick={() => navigator.clipboard.writeText(createdRawToken)}
-                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                      className="inline-flex items-center gap-1 text-sky-600 hover:underline"
                     >
                       <Copy className="w-3 h-3" /> Copy Token
                     </button>
                     <a
                       href={`${getApiBase()}/api/downloads/server-setup.zip?token=${encodeURIComponent(createdRawToken)}`}
-                      className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                      className="inline-flex items-center gap-1 text-emerald-600 hover:underline"
                     >
                       <Download className="w-3 h-3" /> Direct Server Setup Link (with token)
                     </a>
@@ -1442,7 +1509,7 @@ export default function VoyagerAdminPortal() {
                 value={deviceSearch}
                 onChange={(e) => setDeviceSearch(e.target.value)}
                 placeholder="Search hostname, overlay IP, or tag..."
-                className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+                className="w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               />
             </div>
 
@@ -1452,7 +1519,7 @@ export default function VoyagerAdminPortal() {
                 : 0;
               return canManageUsers && outdated > 0 ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs">
-                  <span className="text-amber-200">
+                  <span className="text-amber-800">
                     {outdated} server agent(s) can be updated to v{agentManifest!.version}
                     {agentManifest!.releaseNotes ? ` - ${agentManifest!.releaseNotes.replace(/\.+$/, "")}` : ""}.
                   </span>
@@ -1468,9 +1535,9 @@ export default function VoyagerAdminPortal() {
                 </div>
               ) : null;
             })()}
-            <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-950 text-slate-400 uppercase">
+                <thead className="bg-white text-slate-500 uppercase">
                   <tr>
                     <th className="p-3">Device</th>
                     <th className="p-3">Status</th>
@@ -1480,26 +1547,26 @@ export default function VoyagerAdminPortal() {
                     <th className="p-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-100">
                   {filteredDevices.map((d) => (
                     <tr
                       key={d.id}
                       onClick={() => setSelectedDevice(d)}
-                      className="hover:bg-slate-800/50 cursor-pointer"
+                      className="hover:bg-slate-50 cursor-pointer"
                     >
                       <td className="p-3">
-                        <div className="font-semibold text-white">{d.displayName}</div>
-                        <div className="text-slate-400">{d.hostname}</div>
+                        <div className="font-semibold text-slate-900">{d.displayName}</div>
+                        <div className="text-slate-500">{d.hostname}</div>
                       </td>
                       <td className="p-3">
                         <StatusBadge status={d.status} />
                       </td>
-                      <td className="p-3 font-mono text-sky-300">{d.privateOverlayIp}</td>
+                      <td className="p-3 font-mono text-sky-700">{d.privateOverlayIp}</td>
                       <td className="p-3">{CONNECTION_TYPE_LABELS[d.connectionType]}</td>
-                      <td className="p-3 text-slate-400">
+                      <td className="p-3 text-slate-500">
                         {d.osVersion} · v{d.agentVersion}
                         {agentManifest && isNewerVersion(agentManifest.version, d.agentVersion) && d.status !== 4 && (
-                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                          <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-700">
                             Update v{agentManifest.version}
                           </span>
                         )}
@@ -1546,62 +1613,62 @@ export default function VoyagerAdminPortal() {
             </div>
 
             {selectedDevice && (
-              <div className="rounded-xl border border-sky-500/30 bg-slate-900 p-5 text-xs space-y-2">
+              <div className="rounded-xl border border-sky-500/30 bg-white p-5 text-xs space-y-2">
                 <div className="flex justify-between items-center">
-                  <h4 className="font-bold text-sm text-white">
+                  <h4 className="font-bold text-sm text-slate-900">
                     Device Details: {selectedDevice.displayName}
                   </h4>
                   <button
                     onClick={() => setSelectedDevice(null)}
-                    className="text-slate-400 hover:text-white"
+                    className="text-slate-500 hover:text-slate-900"
                   >
                     Close
                   </button>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
                   <div>
-                    <span className="text-slate-400 block">Hostname</span>
+                    <span className="text-slate-500 block">Hostname</span>
                     {selectedDevice.hostname}
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Private Overlay IP</span>
-                    <span className="font-mono text-sky-300">
+                    <span className="text-slate-500 block">Private Overlay IP</span>
+                    <span className="font-mono text-sky-700">
                       {selectedDevice.privateOverlayIp}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block">NAT / Connection</span>
+                    <span className="text-slate-500 block">NAT / Connection</span>
                     {selectedDevice.natType || "Unknown"} ({CONNECTION_TYPE_LABELS[selectedDevice.connectionType]})
                   </div>
                   <div>
-                    <span className="text-slate-400 block">Last Seen</span>
+                    <span className="text-slate-500 block">Last Seen</span>
                     {selectedDevice.lastSeen
                       ? new Date(selectedDevice.lastSeen).toLocaleString()
                       : "Never"}
                   </div>
                 </div>
                 <div className="pt-1">
-                  <span className="text-slate-400">WireGuard Public Key: </span>
-                  <code className="text-slate-200">{selectedDevice.wireGuardPublicKey}</code>
+                  <span className="text-slate-500">WireGuard Public Key: </span>
+                  <code className="text-slate-800">{selectedDevice.wireGuardPublicKey}</code>
                 </div>
                 <div>
-                  <span className="text-slate-400">Tags: </span>
+                  <span className="text-slate-500">Tags: </span>
                   {selectedDevice.tags.join(", ") || "None"}
                 </div>
               </div>
             )}
 
             {tokens.length > 0 && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <h3 className="font-semibold text-sm mb-3">Active Enrollment Tokens</h3>
                 <div className="space-y-2 text-xs">
                   {tokens.map((t) => (
-                    <div key={t.id} className="flex justify-between border-b border-slate-800 pb-2">
+                    <div key={t.id} className="flex justify-between border-b border-slate-200 pb-2">
                       <span>
-                        {t.label} (<code className="text-sky-300">{t.token}</code>) · AutoApprove:{" "}
+                        {t.label} (<code className="text-sky-700">{t.token}</code>) · AutoApprove:{" "}
                         {t.autoApprove ? "Yes" : "No"}
                       </span>
-                      <span className="text-slate-400">
+                      <span className="text-slate-500">
                         Uses {t.usesCount}/{t.maxUses}
                       </span>
                     </div>
@@ -1617,32 +1684,32 @@ export default function VoyagerAdminPortal() {
           <div className="space-y-6">
             <form
               onSubmit={handleInviteMember}
-              className="rounded-xl border border-slate-800 bg-slate-900 p-5 flex flex-wrap gap-3 items-end"
+              className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-wrap gap-3 items-end"
             >
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Email</label>
+                <label className="block text-xs text-slate-500 mb-1">Email</label>
                 <input
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Full Name</label>
+                <label className="block text-xs text-slate-500 mb-1">Full Name</label>
                 <input
                   value={inviteName}
                   onChange={(e) => setInviteName(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Role</label>
+                <label className="block text-xs text-slate-500 mb-1">Role</label>
                 <select
                   value={inviteRole}
                   onChange={(e) => setInviteRole(Number(e.target.value))}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                 >
                   {Object.entries(ROLE_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
@@ -1652,7 +1719,7 @@ export default function VoyagerAdminPortal() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Password</label>
+                <label className="block text-xs text-slate-500 mb-1">Password</label>
                 <input
                   type="text"
                   value={invitePassword}
@@ -1660,10 +1727,10 @@ export default function VoyagerAdminPortal() {
                   placeholder="blank = auto-generate"
                   minLength={8}
                   autoComplete="new-password"
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-300 pb-2">
+              <label className="flex items-center gap-2 text-xs text-slate-700 pb-2">
                 <input
                   type="checkbox"
                   checked={inviteAllServers}
@@ -1685,17 +1752,17 @@ export default function VoyagerAdminPortal() {
 
             {lastAddedUser && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 text-sm space-y-2">
-                <div className="font-semibold text-emerald-300">Client login details</div>
+                <div className="font-semibold text-emerald-700">Client login details</div>
                 <div className="text-xs">
-                  Login ID: <code className="text-slate-100">{lastAddedUser.email}</code>
+                  Login ID: <code className="text-slate-900">{lastAddedUser.email}</code>
                 </div>
                 {lastAddedUser.existing ? (
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-slate-500">
                     This person already had a Voyager account and signs in with their existing password.
                   </div>
                 ) : (
                   <div className="text-xs">
-                    Password (shown once): <code className="text-slate-100">{lastAddedUser.password}</code>
+                    Password (shown once): <code className="text-slate-900">{lastAddedUser.password}</code>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-3 text-xs pt-1">
@@ -1708,21 +1775,21 @@ export default function VoyagerAdminPortal() {
                             `Login ID: ${lastAddedUser.email}\nPassword: ${lastAddedUser.password}`
                         )
                       }
-                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                      className="inline-flex items-center gap-1 text-sky-600 hover:underline"
                     >
                       <Copy className="w-3 h-3" /> Copy login details
                     </button>
                   )}
                   <a
                     href={`${getApiBase()}/api/downloads/Voyager.Desktop.exe`}
-                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-sky-600 hover:underline"
                   >
                     <Download className="w-3 h-3" /> VPN Client App (.exe)
                   </a>
                   <button
                     type="button"
                     onClick={() => setLastAddedUser(null)}
-                    className="text-slate-500 hover:text-slate-300"
+                    className="text-slate-500 hover:text-slate-700"
                   >
                     Dismiss
                   </button>
@@ -1730,9 +1797,9 @@ export default function VoyagerAdminPortal() {
               </div>
             )}
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-950 text-slate-400 uppercase">
+                <thead className="bg-white text-slate-500 uppercase">
                   <tr>
                     <th className="p-3">User</th>
                     <th className="p-3">Role</th>
@@ -1741,19 +1808,19 @@ export default function VoyagerAdminPortal() {
                     {canManageUsers && <th className="p-3"></th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-100">
                   {members.map((m) => (
                     <tr key={m.userId}>
                       <td className="p-3">
-                        <div className="font-semibold text-white">{m.fullName}</div>
-                        <div className="text-slate-400">{m.email}</div>
+                        <div className="font-semibold text-slate-900">{m.fullName}</div>
+                        <div className="text-slate-500">{m.email}</div>
                       </td>
                       <td className="p-3">{ROLE_LABELS[m.role]}</td>
                       <td className="p-3">
                         {m.mfaEnabled ? (
-                          <span className="text-emerald-400">Enabled</span>
+                          <span className="text-emerald-600">Enabled</span>
                         ) : (
-                          <span className="text-amber-400">Not Configured</span>
+                          <span className="text-amber-600">Not Configured</span>
                         )}
                       </td>
                       <td className="p-3">{m.status}</td>
@@ -1762,7 +1829,7 @@ export default function VoyagerAdminPortal() {
                           {m.userId !== auth.user?.id && (
                             <button
                               onClick={() => setResetTarget({ userId: m.userId, email: m.email, fullName: m.fullName })}
-                              className="text-sky-400 hover:underline"
+                              className="text-sky-600 hover:underline"
                             >
                               Reset password
                             </button>
@@ -1784,24 +1851,24 @@ export default function VoyagerAdminPortal() {
           <div className="space-y-6">
             <form
               onSubmit={handleCreatePolicy}
-              className="rounded-xl border border-slate-800 bg-slate-900 p-5 flex flex-wrap gap-3 items-end"
+              className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-wrap gap-3 items-end"
             >
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Policy Name</label>
+                <label className="block text-xs text-slate-500 mb-1">Policy Name</label>
                 <input
                   value={policyName}
                   onChange={(e) => setPolicyName(e.target.value)}
                   placeholder="e.g. Support -> Production"
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">User</label>
+                <label className="block text-xs text-slate-500 mb-1">User</label>
                 <select
                   value={policyUserId}
                   onChange={(e) => setPolicyUserId(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                   required
                 >
                   <option value="">Select user...</option>
@@ -1813,14 +1880,14 @@ export default function VoyagerAdminPortal() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">
+                <label className="block text-xs text-slate-500 mb-1">
                   Allowed Device Tags (comma-separated)
                 </label>
                 <input
                   value={policyTag}
                   onChange={(e) => setPolicyTag(e.target.value)}
                   placeholder="finance, production"
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
                 />
               </div>
               <button
@@ -1835,11 +1902,11 @@ export default function VoyagerAdminPortal() {
               {policies.map((p) => (
                 <div
                   key={p.id}
-                  className="rounded-xl border border-slate-800 bg-slate-900 p-4 flex justify-between items-center text-xs"
+                  className="rounded-2xl border border-slate-200 bg-white p-4 flex justify-between items-center text-xs"
                 >
                   <div>
-                    <div className="font-semibold text-sm text-white">{p.name}</div>
-                    <div className="text-slate-400">
+                    <div className="font-semibold text-sm text-slate-900">{p.name}</div>
+                    <div className="text-slate-500">
                       Users: {p.allowedUserIds.length} · Tags:{" "}
                       {p.allowedTags.join(", ") || "None"} · Devices:{" "}
                       {p.allowedDeviceIds.length}
@@ -1850,7 +1917,7 @@ export default function VoyagerAdminPortal() {
                       await apiRequest(`/api/policies/${p.id}`, { method: "DELETE" }, token);
                       await loadDashboardData();
                     }}
-                    className="text-red-400 hover:text-red-300 flex items-center gap-1"
+                    className="text-red-600 hover:text-red-700 flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Delete
                   </button>
@@ -1865,29 +1932,29 @@ export default function VoyagerAdminPortal() {
           <div className="space-y-6 max-w-4xl">
             {/* PRODUCTS: two separately licensed products, each with its own software */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="rounded-xl border border-sky-500/30 bg-slate-900 p-5 space-y-3 text-sm">
+              <div className="rounded-xl border border-sky-500/30 bg-white p-5 space-y-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-400">Product 1</div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-600">Product 1</div>
                     <h3 className="font-semibold text-base">Voyager VPN – Remote Access</h3>
                   </div>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                       vpnLicensed && license.status !== 4 && license.status !== 3
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : "bg-red-500/15 text-red-300"
+                        ? "bg-emerald-500/15 text-emerald-700"
+                        : "bg-red-500/15 text-red-700"
                     }`}
                   >
                     {vpnLicensed ? LICENSE_STATUS_LABELS[license.status] : "Not licensed"}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   No port forwarding, no static IP. Install the server software on your office server; your users
                   connect from anywhere with the client app (peer-to-peer WireGuard, relay fallback).
                 </p>
                 {vpnLicensed ? (
                   <>
-                    <div className="text-xs text-slate-300">
+                    <div className="text-xs text-slate-700">
                       {license.activeDevices} / {license.deviceLimit} devices · valid until{" "}
                       {new Date(license.expiresAt).toLocaleDateString()}
                     </div>
@@ -1910,35 +1977,35 @@ export default function VoyagerAdminPortal() {
                     </div>
                   </>
                 ) : (
-                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300">
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-700">
                     Your company is not licensed for the VPN. Contact Voyager for a VPN license key (VOY-BIZ-…).
                   </div>
                 )}
               </div>
 
-              <div className="rounded-xl border border-violet-500/30 bg-slate-900 p-5 space-y-3 text-sm">
+              <div className="rounded-xl border border-violet-500/30 bg-white p-5 space-y-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-400">Product 2</div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-600">Product 2</div>
                     <h3 className="font-semibold text-base">Voyager RDP – RemoteApp Server</h3>
                   </div>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                       rdpLicense?.status === "Active" || rdpLicense?.status === "GracePeriod"
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : "bg-red-500/15 text-red-300"
+                        ? "bg-emerald-500/15 text-emerald-700"
+                        : "bg-red-500/15 text-red-700"
                     }`}
                   >
                     {rdpLicense?.hasLicense ? rdpLicense.status : "Not licensed"}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   Publish Windows programs from your Remote Desktop server as RemoteApps. Users get a client installer
                   and open the programs like local apps.
                 </p>
                 {rdpLicense?.hasLicense ? (
                   <>
-                    <div className="text-xs text-slate-300">
+                    <div className="text-xs text-slate-700">
                       {rdpLicense.activeServers} / {rdpLicense.serverLimit} servers · valid until{" "}
                       {rdpLicense.expiresAt ? new Date(rdpLicense.expiresAt).toLocaleDateString() : "-"}
                     </div>
@@ -1946,7 +2013,7 @@ export default function VoyagerAdminPortal() {
                       type="button"
                       onClick={handleDownloadServerManager}
                       disabled={!serverManagerInfo?.downloadAllowed || downloadingServerManager}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:bg-slate-700 disabled:text-slate-400 px-3 py-2 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:bg-slate-300 disabled:text-slate-500 px-3 py-2 text-xs font-semibold text-white"
                     >
                       <Download className="w-3.5 h-3.5" />
                       {downloadingServerManager ? "Downloading..." : "RDP Server Manager (.exe)"}
@@ -1956,7 +2023,7 @@ export default function VoyagerAdminPortal() {
                     </div>
                   </>
                 ) : (
-                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-300">
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-700">
                     Your company is not licensed for RDP. Contact Voyager for an RDP license key (VOY-RDP-…).
                   </div>
                 )}
@@ -1964,38 +2031,38 @@ export default function VoyagerAdminPortal() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3 text-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3 text-sm">
                 <h3 className="font-semibold text-base mb-1">VPN License (Remote Access)</h3>
                 {!vpnLicensed ? (
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-slate-500">
                     No VPN license. This company is licensed for RDP only.
                   </div>
                 ) : (
                 <>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Current Plan</span>
-                  <span className="font-bold text-sky-300">
+                  <span className="text-slate-500">Current Plan</span>
+                  <span className="font-bold text-sky-700">
                     {LICENSE_PLAN_LABELS[license.plan]}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Status</span>
-                  <span className="font-semibold text-emerald-400">
+                  <span className="text-slate-500">Status</span>
+                  <span className="font-semibold text-emerald-600">
                     {LICENSE_STATUS_LABELS[license.status]}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Device Quota</span>
+                  <span className="text-slate-500">Device Quota</span>
                   <span>
                     {license.activeDevices} / {license.deviceLimit} devices
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">License Key</span>
-                  <code className="text-slate-300">{license.maskedKey}</code>
+                  <span className="text-slate-500">License Key</span>
+                  <code className="text-slate-700">{license.maskedKey}</code>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Expires</span>
+                  <span className="text-slate-500">Expires</span>
                   <span>{new Date(license.expiresAt).toLocaleDateString()}</span>
                 </div>
                 </>
@@ -2004,10 +2071,10 @@ export default function VoyagerAdminPortal() {
 
               <form
                 onSubmit={handleActivateLicense}
-                className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3"
+                className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3"
               >
                 <h3 className="font-semibold text-base">Activate License Key (VPN or RDP)</h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   Paste a key from Voyager: <code>VOY-BIZ-…</code> / <code>VOY-SB-…</code> keys activate the VPN license,{" "}
                   <code>VOY-RDP-…</code> keys activate the RDP license (RemoteApp Server Manager).
                 </p>
@@ -2015,7 +2082,7 @@ export default function VoyagerAdminPortal() {
                   <input
                     value={licenseKeyInput}
                     onChange={(e) => setLicenseKeyInput(e.target.value)}
-                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono"
+                    className="flex-1 rounded border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
                   />
                   <button
                     type="submit"
@@ -2028,11 +2095,11 @@ export default function VoyagerAdminPortal() {
             </div>
 
             {/* REMOTEAPP SERVER MANAGER: licensed download + activated servers */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4 text-sm">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 text-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-base">RDP License – RemoteApp Server Manager</h3>
-                  <p className="text-xs text-slate-400 mt-1 max-w-xl">
+                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
                     Publish programs on your Remote Desktop server and generate the client installer for your users.
                     Run it on the server as Administrator and sign in with this same portal login (email + password).
                   </p>
@@ -2041,7 +2108,7 @@ export default function VoyagerAdminPortal() {
                   type="button"
                   onClick={handleDownloadServerManager}
                   disabled={!serverManagerInfo?.downloadAllowed || downloadingServerManager}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 px-4 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-300 disabled:text-slate-500 px-4 py-2 text-xs font-semibold text-white"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {downloadingServerManager ? "Downloading..." : "Download Server Manager (.exe)"}
@@ -2049,60 +2116,60 @@ export default function VoyagerAdminPortal() {
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
-                  <div className="text-slate-400">Status</div>
+                <div className="rounded-lg bg-white border border-slate-200 p-3">
+                  <div className="text-slate-500">Status</div>
                   <div
                     className={`font-semibold ${
                       rdpLicense?.status === "Active"
-                        ? "text-emerald-400"
+                        ? "text-emerald-600"
                         : rdpLicense?.status === "GracePeriod"
-                        ? "text-amber-400"
-                        : "text-red-400"
+                        ? "text-amber-600"
+                        : "text-red-600"
                     }`}
                   >
                     {rdpLicense?.hasLicense ? rdpLicense.status : "No RDP license"}
                   </div>
                 </div>
-                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
-                  <div className="text-slate-400">Servers</div>
+                <div className="rounded-lg bg-white border border-slate-200 p-3">
+                  <div className="text-slate-500">Servers</div>
                   <div className="font-semibold">
                     {rdpLicense?.activeServers ?? 0} / {rdpLicense?.serverLimit ?? 0}
                   </div>
                 </div>
-                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
-                  <div className="text-slate-400">Valid until</div>
+                <div className="rounded-lg bg-white border border-slate-200 p-3">
+                  <div className="text-slate-500">Valid until</div>
                   <div className="font-semibold">
                     {rdpLicense?.expiresAt ? new Date(rdpLicense.expiresAt).toLocaleDateString() : "-"}
                   </div>
                 </div>
-                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
-                  <div className="text-slate-400">License key</div>
-                  <code className="text-slate-300">{rdpLicense?.maskedKey ?? "-"}</code>
+                <div className="rounded-lg bg-white border border-slate-200 p-3">
+                  <div className="text-slate-500">License key</div>
+                  <code className="text-slate-700">{rdpLicense?.maskedKey ?? "-"}</code>
                 </div>
               </div>
 
               {serverManagerInfo && !serverManagerInfo.downloadAllowed && serverManagerInfo.downloadBlockedReason && (
-                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300">
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700">
                   {serverManagerInfo.downloadBlockedReason}
                 </div>
               )}
 
               {serverManagerInfo?.available && (
-                <div className="text-xs text-slate-400 space-y-0.5">
+                <div className="text-xs text-slate-500 space-y-0.5">
                   <div>
-                    Version <span className="text-slate-200">{serverManagerInfo.version ?? "-"}</span>
+                    Version <span className="text-slate-800">{serverManagerInfo.version ?? "-"}</span>
                     {serverManagerInfo.updatedAt && <> · published {new Date(serverManagerInfo.updatedAt).toLocaleDateString()}</>}
                     {" "}· {(serverManagerInfo.sizeBytes / (1024 * 1024)).toFixed(1)} MB
                   </div>
                   {serverManagerInfo.sha256 && (
                     <div className="break-all">
-                      SHA-256: <code className="text-slate-300">{serverManagerInfo.sha256}</code>
+                      SHA-256: <code className="text-slate-700">{serverManagerInfo.sha256}</code>
                     </div>
                   )}
                 </div>
               )}
 
-              <ol className="list-decimal list-inside text-xs text-slate-300 space-y-1">
+              <ol className="list-decimal list-inside text-xs text-slate-700 space-y-1">
                 <li>Download the Server Manager and copy it to your Remote Desktop server.</li>
                 <li>Run it (it asks for Administrator rights) and sign in with your company admin email &amp; password.</li>
                 <li>Publish your programs, then click <strong>Generate Client Installer</strong> and give it to your users.</li>
@@ -2115,7 +2182,7 @@ export default function VoyagerAdminPortal() {
 
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <h4 className="font-semibold text-xs uppercase text-slate-400">
+                  <h4 className="font-semibold text-xs uppercase text-slate-500">
                     Activated servers ({remoteActivations.filter((a) => !a.revoked).length} / {rdpLicense?.serverLimit ?? 0})
                   </h4>
                   {remoteActivations.some((a) => a.updateAvailable && !a.updateRequested) && (
@@ -2132,7 +2199,7 @@ export default function VoyagerAdminPortal() {
                   <div className="text-xs text-slate-500">No server has been activated yet.</div>
                 ) : (
                   <table className="w-full text-left text-xs">
-                    <thead className="text-slate-400 uppercase">
+                    <thead className="text-slate-500 uppercase">
                       <tr>
                         <th className="py-2">Server</th>
                         <th className="py-2">Activated by</th>
@@ -2141,27 +2208,27 @@ export default function VoyagerAdminPortal() {
                         <th className="py-2 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
+                    <tbody className="divide-y divide-slate-100">
                       {remoteActivations.map((a) => (
                         <tr key={a.id} className={a.revoked ? "opacity-50" : ""}>
-                          <td className="py-2 font-medium text-white">{a.hostname}</td>
+                          <td className="py-2 font-medium text-slate-900">{a.hostname}</td>
                           <td className="py-2">{a.activatedByEmail}</td>
                           <td className="py-2">
                             {a.lastValidatedAt ? new Date(a.lastValidatedAt).toLocaleString() : "-"}
                             <div className="text-slate-500">{a.lastIp}</div>
                           </td>
                           <td className="py-2">
-                            <span className="font-medium text-slate-200">{a.appVersion ? `v${a.appVersion}` : "-"}</span>
+                            <span className="font-medium text-slate-800">{a.appVersion ? `v${a.appVersion}` : "-"}</span>
                             {a.updateRequested ? (
-                              <span className="ml-2 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-300">
+                              <span className="ml-2 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-700">
                                 Updating to v{serverManagerInfo?.version}
                               </span>
                             ) : a.updateAvailable ? (
-                              <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+                              <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-700">
                                 v{serverManagerInfo?.version} available
                               </span>
                             ) : (
-                              !a.revoked && a.appVersion && <span className="ml-2 text-[11px] text-emerald-400">up to date</span>
+                              !a.revoked && a.appVersion && <span className="ml-2 text-[11px] text-emerald-600">up to date</span>
                             )}
                             {a.previousVersion && a.versionChangedAt && (
                               <div className="text-slate-500">
@@ -2206,9 +2273,9 @@ export default function VoyagerAdminPortal() {
 
               {rdpHistory.length > 0 && (
                 <div>
-                  <h4 className="font-semibold text-xs uppercase text-slate-400 mb-2">Recent Server Manager versions</h4>
+                  <h4 className="font-semibold text-xs uppercase text-slate-500 mb-2">Recent Server Manager versions</h4>
                   <table className="w-full text-left text-xs">
-                    <thead className="text-slate-400 uppercase">
+                    <thead className="text-slate-500 uppercase">
                       <tr>
                         <th className="py-1.5">Version</th>
                         <th className="py-1.5">Released</th>
@@ -2216,17 +2283,17 @@ export default function VoyagerAdminPortal() {
                         {isPlatformAdmin && <th className="py-1.5">Published by</th>}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
+                    <tbody className="divide-y divide-slate-100">
                       {rdpHistory.slice(0, 5).map((r, i) => (
                         <tr key={r.version + r.publishedAt}>
-                          <td className="py-1.5 font-medium text-white">
+                          <td className="py-1.5 font-medium text-slate-900">
                             v{r.version}
                             {i === 0 && (
-                              <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">latest</span>
+                              <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-700">latest</span>
                             )}
                           </td>
-                          <td className="py-1.5 text-slate-300">{new Date(r.publishedAt).toLocaleDateString()}</td>
-                          <td className="py-1.5 text-slate-400">{r.notes || "-"}</td>
+                          <td className="py-1.5 text-slate-700">{new Date(r.publishedAt).toLocaleDateString()}</td>
+                          <td className="py-1.5 text-slate-500">{r.notes || "-"}</td>
                           {isPlatformAdmin && <td className="py-1.5 text-slate-500">{r.publishedBy}</td>}
                         </tr>
                       ))}
@@ -2238,7 +2305,7 @@ export default function VoyagerAdminPortal() {
               {isPlatformAdmin && (
                 <form
                   onSubmit={handleUploadServerManager}
-                  className="rounded-lg border border-slate-700 bg-slate-950 p-4 space-y-2"
+                  className="rounded-lg border border-slate-300 bg-white p-4 space-y-2"
                 >
                   <div className="font-semibold text-xs">Publish new build (vendor only)</div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -2246,25 +2313,25 @@ export default function VoyagerAdminPortal() {
                       type="file"
                       accept=".exe"
                       onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                      className="text-xs text-slate-300"
+                      className="text-xs text-slate-700"
                     />
                     <input
                       value={uploadVersion}
                       onChange={(e) => setUploadVersion(e.target.value)}
                       placeholder={serverManagerInfo?.version ? `> ${serverManagerInfo.version}` : "Version"}
-                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 w-24"
+                      className="rounded border border-slate-300 bg-white px-2 py-1.5 w-24"
                     />
                     <input
                       value={uploadNotes}
                       onChange={(e) => setUploadNotes(e.target.value)}
                       placeholder="What's new (shown to customers)"
                       maxLength={300}
-                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 flex-1 min-w-[200px]"
+                      className="rounded border border-slate-300 bg-white px-2 py-1.5 flex-1 min-w-[200px]"
                     />
                     <button
                       type="submit"
                       disabled={!uploadFile || !uploadVersion.trim() || uploading}
-                      className="inline-flex items-center gap-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 px-3 py-1.5 font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 px-3 py-1.5 font-semibold text-white"
                     >
                       <Upload className="w-3 h-3" /> {uploading ? "Uploading..." : "Upload"}
                     </button>
@@ -2285,11 +2352,11 @@ export default function VoyagerAdminPortal() {
             {isPlatformAdmin && (
             <form
               onSubmit={handleGenerateCustomerLicense}
-              className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4"
+              className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
             >
               <div>
                 <h3 className="font-semibold text-base">Generate License Key for Customer</h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   VPN and RDP are separate licenses. A customer who needs both gets two keys (generate the second one
                   with the same email: it is added to their existing company).
                 </p>
@@ -2306,8 +2373,8 @@ export default function VoyagerAdminPortal() {
                     onClick={() => setGenProduct(value as number)}
                     className={`rounded-lg border px-3 py-2 font-semibold ${
                       genProduct === value
-                        ? "border-sky-500 bg-sky-600/20 text-sky-300"
-                        : "border-slate-700 text-slate-400 hover:text-slate-200"
+                        ? "border-sky-500 bg-sky-600/20 text-sky-700"
+                        : "border-slate-300 text-slate-500 hover:text-slate-900"
                     }`}
                   >
                     {label}
@@ -2319,7 +2386,7 @@ export default function VoyagerAdminPortal() {
                   value={genCustomerName}
                   onChange={(e) => setGenCustomerName(e.target.value)}
                   placeholder="Customer Name"
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                   required
                 />
                 <input
@@ -2327,7 +2394,7 @@ export default function VoyagerAdminPortal() {
                   value={genCustomerEmail}
                   onChange={(e) => setGenCustomerEmail(e.target.value)}
                   placeholder="Customer Email"
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                   required
                 />
                 <select
@@ -2335,7 +2402,7 @@ export default function VoyagerAdminPortal() {
                   onChange={(e) => setGenPlan(Number(e.target.value))}
                   disabled={genProduct === 1}
                   title={genProduct === 1 ? "Plans apply to VPN licenses only" : undefined}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm disabled:opacity-40"
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-40"
                 >
                   <option value={1}>Small Business</option>
                   <option value={2}>Business</option>
@@ -2350,7 +2417,7 @@ export default function VoyagerAdminPortal() {
                   onChange={(e) => setGenDeviceLimit(Number(e.target.value))}
                   placeholder={genProduct === 1 ? "Max Servers" : "Device Limit"}
                   title={genProduct === 1 ? "Max servers" : "Device limit"}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
                 <input
                   type="number"
@@ -2360,13 +2427,13 @@ export default function VoyagerAdminPortal() {
                   onChange={(e) => setGenDays(Number(e.target.value))}
                   placeholder={genProduct === 2 ? "VPN Valid Days" : "Valid Days"}
                   title={genProduct === 2 ? "VPN valid days" : "Valid days"}
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  className="rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
               </div>
               {genProduct === 2 && (
                 <div className="flex flex-wrap items-center gap-3 text-xs rounded-lg border border-violet-500/30 bg-violet-500/5 p-3">
-                  <span className="font-semibold text-violet-300">RDP License</span>
-                  <label className="inline-flex items-center gap-2 text-slate-300">
+                  <span className="font-semibold text-violet-700">RDP License</span>
+                  <label className="inline-flex items-center gap-2 text-slate-700">
                     Max servers
                     <input
                       type="number"
@@ -2374,10 +2441,10 @@ export default function VoyagerAdminPortal() {
                       max={1000}
                       value={genRdpServers}
                       onChange={(e) => setGenRdpServers(Number(e.target.value))}
-                      className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm w-24"
+                      className="rounded border border-slate-300 bg-white px-3 py-2 text-sm w-24"
                     />
                   </label>
-                  <label className="inline-flex items-center gap-2 text-slate-300">
+                  <label className="inline-flex items-center gap-2 text-slate-700">
                     Valid days
                     <input
                       type="number"
@@ -2385,14 +2452,14 @@ export default function VoyagerAdminPortal() {
                       max={3650}
                       value={genRdpDays}
                       onChange={(e) => setGenRdpDays(Number(e.target.value))}
-                      className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm w-24"
+                      className="rounded border border-slate-300 bg-white px-3 py-2 text-sm w-24"
                     />
                   </label>
                   <span className="text-slate-500">Two separate keys are issued for the same customer (VPN + RDP).</span>
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-3 text-xs">
-                <label className="inline-flex items-center gap-2 text-slate-300">
+                <label className="inline-flex items-center gap-2 text-slate-700">
                   <input
                     type="checkbox"
                     checked={genCreateAccount}
@@ -2406,7 +2473,7 @@ export default function VoyagerAdminPortal() {
                     value={genAdminPassword}
                     onChange={(e) => setGenAdminPassword(e.target.value)}
                     placeholder="Admin password (blank = auto-generate)"
-                    className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm w-72"
+                    className="rounded border border-slate-300 bg-white px-3 py-2 text-sm w-72"
                     minLength={8}
                   />
                 )}
@@ -2424,17 +2491,17 @@ export default function VoyagerAdminPortal() {
               </button>
 
               {lastGeneratedKey && (
-                <div className="rounded-lg border border-emerald-500/40 bg-slate-950 p-3 text-xs flex items-center justify-between">
+                <div className="rounded-lg border border-emerald-500/40 bg-white p-3 text-xs flex items-center justify-between">
                   <div>
-                    <span className="text-slate-400">
+                    <span className="text-slate-500">
                       {lastGeneratedKey.startsWith("VOY-RDP-") ? "RDP Key: " : "VPN Key: "}
                     </span>
-                    <code className="text-emerald-300 font-bold">{lastGeneratedKey}</code>
+                    <code className="text-emerald-700 font-bold">{lastGeneratedKey}</code>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigator.clipboard.writeText(lastGeneratedKey)}
-                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-sky-600 hover:underline"
                   >
                     <Copy className="w-3 h-3" /> Copy
                   </button>
@@ -2442,15 +2509,15 @@ export default function VoyagerAdminPortal() {
               )}
 
               {lastGeneratedRdpKey && (
-                <div className="rounded-lg border border-violet-500/40 bg-slate-950 p-3 text-xs flex items-center justify-between">
+                <div className="rounded-lg border border-violet-500/40 bg-white p-3 text-xs flex items-center justify-between">
                   <div>
-                    <span className="text-slate-400">RDP Key: </span>
-                    <code className="text-violet-300 font-bold">{lastGeneratedRdpKey}</code>
+                    <span className="text-slate-500">RDP Key: </span>
+                    <code className="text-violet-700 font-bold">{lastGeneratedRdpKey}</code>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigator.clipboard.writeText(lastGeneratedRdpKey)}
-                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-sky-600 hover:underline"
                   >
                     <Copy className="w-3 h-3" /> Copy
                   </button>
@@ -2458,17 +2525,17 @@ export default function VoyagerAdminPortal() {
               )}
 
               {lastGeneratedAccount && (
-                <div className="rounded-lg border border-sky-500/40 bg-slate-950 p-3 text-xs space-y-1">
-                  <div className="text-slate-300">{lastGeneratedAccount.note}</div>
+                <div className="rounded-lg border border-sky-500/40 bg-white p-3 text-xs space-y-1">
+                  <div className="text-slate-700">{lastGeneratedAccount.note}</div>
                   <div>
-                    <span className="text-slate-400">Login ID: </span>
-                    <code className="text-sky-300">{lastGeneratedAccount.email}</code>
+                    <span className="text-slate-500">Login ID: </span>
+                    <code className="text-sky-700">{lastGeneratedAccount.email}</code>
                   </div>
                   {lastGeneratedAccount.password && (
                     <div className="flex items-center gap-3">
                       <span>
-                        <span className="text-slate-400">Password (shown once): </span>
-                        <code className="text-sky-300 font-bold">{lastGeneratedAccount.password}</code>
+                        <span className="text-slate-500">Password (shown once): </span>
+                        <code className="text-sky-700 font-bold">{lastGeneratedAccount.password}</code>
                       </span>
                       <button
                         type="button"
@@ -2477,7 +2544,7 @@ export default function VoyagerAdminPortal() {
                             `Portal: ${typeof window !== "undefined" ? window.location.origin : ""}\nLogin ID: ${lastGeneratedAccount.email}\nPassword: ${lastGeneratedAccount.password}`
                           )
                         }
-                        className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                        className="inline-flex items-center gap-1 text-sky-600 hover:underline"
                       >
                         <Copy className="w-3 h-3" /> Copy login details
                       </button>
@@ -2501,9 +2568,9 @@ export default function VoyagerAdminPortal() {
             )}
 
             {isPlatformAdmin && issuedLicenses.length > 0 && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-950 text-slate-400 uppercase">
+                  <thead className="bg-white text-slate-500 uppercase">
                     <tr>
                       <th className="p-3">License Key</th>
                       <th className="p-3">Customer</th>
@@ -2512,16 +2579,16 @@ export default function VoyagerAdminPortal() {
                       <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {issuedLicenses.map((lic) => (
                       <tr key={lic.id}>
-                        <td className="p-3 font-mono text-sky-300">{lic.licenseKey}</td>
+                        <td className="p-3 font-mono text-sky-700">{lic.licenseKey}</td>
                         <td className="p-3">
-                          <div className="font-medium text-white">{lic.customerName}</div>
-                          <div className="text-slate-400">{lic.customerEmail}</div>
+                          <div className="font-medium text-slate-900">{lic.customerName}</div>
+                          <div className="text-slate-500">{lic.customerEmail}</div>
                         </td>
                         <td className="p-3">
-                          <span className={lic.product === 1 ? "text-violet-300 font-semibold" : "text-sky-300 font-semibold"}>
+                          <span className={lic.product === 1 ? "text-violet-700 font-semibold" : "text-sky-700 font-semibold"}>
                             {LICENSE_PRODUCT_LABELS[lic.product ?? 0]}
                           </span>{" "}
                           · {lic.product === 1 ? `${lic.deviceLimit} servers` : `${LICENSE_PLAN_LABELS[lic.plan]} · ${lic.deviceLimit} devices`}{" "}
@@ -2546,7 +2613,7 @@ export default function VoyagerAdminPortal() {
                                     onClick={() =>
                                       setVendorResetTarget({ userId: login.userId, email: login.email, fullName: login.fullName })
                                     }
-                                    className="rounded border border-slate-700 px-2.5 py-1 text-sky-300 hover:bg-slate-800"
+                                    className="rounded border border-slate-300 px-2.5 py-1 text-sky-700 hover:bg-slate-100"
                                     title={`Reset the password of ${login.email}`}
                                   >
                                     Reset password
@@ -2589,10 +2656,10 @@ export default function VoyagerAdminPortal() {
             {!isPlatformAdmin && (
               <form
                 onSubmit={handleCreateTicket}
-                className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3 max-w-4xl"
+                className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 max-w-4xl"
               >
                 <h3 className="font-semibold text-base">Ask Voyager for help</h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500">
                   Tickets can also be opened from the RDP Server Manager (Support &amp; Updates tab), which attaches the
                   server&apos;s diagnostics automatically.
                 </p>
@@ -2602,7 +2669,7 @@ export default function VoyagerAdminPortal() {
                   placeholder="Subject"
                   maxLength={200}
                   required
-                  className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
                 <textarea
                   value={newTicketMessage}
@@ -2610,7 +2677,7 @@ export default function VoyagerAdminPortal() {
                   placeholder="What is happening? Which server, which users, since when?"
                   required
                   rows={3}
-                  className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
                 <button type="submit" className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white">
                   Open ticket
@@ -2619,7 +2686,7 @@ export default function VoyagerAdminPortal() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
                 <div className="flex gap-1.5 text-xs flex-wrap">
                   {["Open", "Answered", "Closed", "All"].map((f) => (
                     <button
@@ -2628,8 +2695,8 @@ export default function VoyagerAdminPortal() {
                       onClick={() => setSupportFilter(f)}
                       className={`rounded px-2.5 py-1 border ${
                         supportFilter === f
-                          ? "border-sky-500 bg-sky-600/20 text-sky-300"
-                          : "border-slate-700 text-slate-400"
+                          ? "border-sky-500 bg-sky-600/20 text-sky-700"
+                          : "border-slate-300 text-slate-500"
                       }`}
                     >
                       {f} ({f === "All" ? tickets.length : tickets.filter((t) => t.status === f).length})
@@ -2647,24 +2714,24 @@ export default function VoyagerAdminPortal() {
                         type="button"
                         onClick={() => setSelectedTicketId(t.id)}
                         className={`w-full text-left rounded-lg border p-3 text-xs ${
-                          selectedTicketId === t.id ? "border-sky-500 bg-sky-600/10" : "border-slate-800 hover:border-slate-600"
+                          selectedTicketId === t.id ? "border-sky-500 bg-sky-600/10" : "border-slate-200 hover:border-slate-600"
                         }`}
                       >
                         <div className="flex justify-between gap-2">
-                          <span className="font-semibold text-slate-100 truncate">{t.subject}</span>
+                          <span className="font-semibold text-slate-900 truncate">{t.subject}</span>
                           <span
                             className={
                               t.status === "Open"
-                                ? "text-amber-400"
+                                ? "text-amber-600"
                                 : t.status === "Answered"
-                                ? "text-emerald-400"
+                                ? "text-emerald-600"
                                 : "text-slate-500"
                             }
                           >
                             {t.status}
                           </span>
                         </div>
-                        <div className="text-slate-400 mt-1">
+                        <div className="text-slate-500 mt-1">
                           {isPlatformAdmin ? `${t.organizationName} · ` : ""}
                           {t.hostname} · {new Date(t.updatedAt).toLocaleString()}
                         </div>
@@ -2673,7 +2740,7 @@ export default function VoyagerAdminPortal() {
                 )}
               </div>
 
-              <div className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+              <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
                 {!selectedTicket ? (
                   <div className="text-sm text-slate-500">Select a ticket.</div>
                 ) : (
@@ -2681,7 +2748,7 @@ export default function VoyagerAdminPortal() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <h3 className="font-semibold text-base">{selectedTicket.subject}</h3>
-                        <div className="text-xs text-slate-400">
+                        <div className="text-xs text-slate-500">
                           {selectedTicket.organizationName} · {selectedTicket.hostname} · opened by{" "}
                           {selectedTicket.createdByEmail} · {new Date(selectedTicket.createdAt).toLocaleString()}
                         </div>
@@ -2698,7 +2765,7 @@ export default function VoyagerAdminPortal() {
                                 `diagnostics-${selectedTicket.hostname}.txt`
                               ).catch((err) => setError(err instanceof Error ? err.message : "Download failed"))
                             }
-                            className="inline-flex items-center gap-1 rounded border border-slate-700 px-2.5 py-1.5 text-slate-200"
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1.5 text-slate-800"
                           >
                             <Download className="w-3.5 h-3.5" /> Diagnostics
                           </button>
@@ -2706,7 +2773,7 @@ export default function VoyagerAdminPortal() {
                         <button
                           type="button"
                           onClick={() => handleTicketStatus(selectedTicket.status === "Closed" ? "Open" : "Closed")}
-                          className="rounded border border-slate-700 px-2.5 py-1.5 text-slate-200"
+                          className="rounded border border-slate-300 px-2.5 py-1.5 text-slate-800"
                         >
                           {selectedTicket.status === "Closed" ? "Reopen" : "Close ticket"}
                         </button>
@@ -2718,15 +2785,15 @@ export default function VoyagerAdminPortal() {
                         <div
                           key={m.id}
                           className={`rounded-lg p-3 text-sm ${
-                            m.fromVendor ? "bg-sky-600/10 border border-sky-500/30" : "bg-slate-950 border border-slate-800"
+                            m.fromVendor ? "bg-sky-600/10 border border-sky-500/30" : "bg-white border border-slate-200"
                           }`}
                         >
-                          <div className="text-xs text-slate-400 mb-1">
+                          <div className="text-xs text-slate-500 mb-1">
                             {m.author} · {new Date(m.createdAt).toLocaleString()}
                           </div>
-                          <div className="whitespace-pre-wrap text-slate-100">{m.body}</div>
+                          <div className="whitespace-pre-wrap text-slate-900">{m.body}</div>
                           {m.action && (
-                            <div className="mt-2 text-xs text-emerald-300">
+                            <div className="mt-2 text-xs text-emerald-700">
                               Suggested fix: <strong>{SUPPORT_ACTION_LABELS[m.action] ?? m.action}</strong>
                               {!isPlatformAdmin && " – run it from Support & Updates in the RDP Server Manager."}
                             </div>
@@ -2741,14 +2808,14 @@ export default function VoyagerAdminPortal() {
                         onChange={(e) => setSupportReply(e.target.value)}
                         placeholder="Write a reply"
                         rows={3}
-                        className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                        className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm"
                       />
                       <div className="flex flex-wrap items-center gap-3 text-xs">
                         {isPlatformAdmin && (
                           <select
                             value={supportAction}
                             onChange={(e) => setSupportAction(e.target.value)}
-                            className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5"
+                            className="rounded border border-slate-300 bg-white px-2 py-1.5"
                           >
                             <option value="">No suggested fix</option>
                             {Object.entries(SUPPORT_ACTION_LABELS).map(([k, v]) => (
@@ -2758,7 +2825,7 @@ export default function VoyagerAdminPortal() {
                             ))}
                           </select>
                         )}
-                        <label className="inline-flex items-center gap-1.5 text-slate-300">
+                        <label className="inline-flex items-center gap-1.5 text-slate-700">
                           <input type="checkbox" checked={supportClose} onChange={(e) => setSupportClose(e.target.checked)} />
                           Close after sending
                         </label>
@@ -2775,9 +2842,9 @@ export default function VoyagerAdminPortal() {
         )}
 
         {tab === "audit" && (
-          <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 uppercase">
+              <thead className="bg-white text-slate-500 uppercase">
                 <tr>
                   <th className="p-3">Time</th>
                   <th className="p-3">Actor</th>
@@ -2786,16 +2853,16 @@ export default function VoyagerAdminPortal() {
                   <th className="p-3">Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-100">
                 {auditEvents.map((a) => (
                   <tr key={a.id}>
-                    <td className="p-3 text-slate-400">
+                    <td className="p-3 text-slate-500">
                       {new Date(a.timestamp).toLocaleString()}
                     </td>
                     <td className="p-3">{a.actorEmail}</td>
-                    <td className="p-3 font-medium text-sky-300">{a.action}</td>
+                    <td className="p-3 font-medium text-sky-700">{a.action}</td>
                     <td className="p-3">{a.outcome}</td>
-                    <td className="p-3 text-slate-300">{a.details}</td>
+                    <td className="p-3 text-slate-700">{a.details}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2806,7 +2873,7 @@ export default function VoyagerAdminPortal() {
         {/* SYSTEM TAB */}
         {tab === "system" && health && (
           <div className="space-y-4 max-w-3xl text-sm">
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
               <div>Control API Version: {health.controlApiVersion}</div>
               <div>
                 Database: {health.databaseProvider} (
@@ -2818,12 +2885,12 @@ export default function VoyagerAdminPortal() {
                 {health.pendingDevices} pending)
               </div>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
               <h3 className="font-semibold">Relay Nodes</h3>
               {health.relays.map((r) => (
-                <div key={r.name} className="text-xs border-t border-slate-800 pt-2">
+                <div key={r.name} className="text-xs border-t border-slate-200 pt-2">
                   <div className="font-semibold">{r.name}</div>
-                  <div className="text-slate-400">
+                  <div className="text-slate-500">
                     UDP: {r.endpoint} · WS: {r.webSocketEndpoint} · Bytes Relayed:{" "}
                     {r.bytesRelayed}
                   </div>
@@ -2832,27 +2899,27 @@ export default function VoyagerAdminPortal() {
             </div>
 
             {deployStatus && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-semibold">
                       Sysadmin Server Control (Git Pull &amp; Service Restart)
                     </h3>
-                    <div className="text-xs text-slate-400 mt-1">
+                    <div className="text-xs text-slate-500 mt-1">
                       Current Commit:{" "}
-                      <code className="text-sky-300">
+                      <code className="text-sky-700">
                         {deployStatus.currentCommit || "unknown"}
                       </code>{" "}
                       · Status:{" "}
                       <span
                         className={
                           deployStatus.status === "Completed"
-                            ? "text-emerald-400 font-semibold"
+                            ? "text-emerald-600 font-semibold"
                             : deployStatus.status === "Failed"
-                            ? "text-red-400 font-semibold"
+                            ? "text-red-600 font-semibold"
                             : deployStatus.status === "Running" || deployPolling
-                            ? "text-amber-400 font-semibold"
-                            : "text-slate-300"
+                            ? "text-amber-600 font-semibold"
+                            : "text-slate-700"
                         }
                       >
                         {deployPolling && deployStatus.status !== "Running"
@@ -2872,7 +2939,7 @@ export default function VoyagerAdminPortal() {
                     <button
                       onClick={() => handleTriggerDeploy("deploy-restart")}
                       disabled={!deployStatus.available || deployPolling}
-                      className="rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-slate-200"
+                      className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-slate-800"
                     >
                       Restart Services Only
                     </button>
@@ -2880,7 +2947,7 @@ export default function VoyagerAdminPortal() {
                 </div>
 
                 {deployStatus.logs && deployStatus.logs.length > 0 && (
-                  <pre className="max-h-64 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 text-[11px] font-mono text-slate-300 whitespace-pre-wrap">
+                  <pre className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 text-[11px] font-mono text-slate-700 whitespace-pre-wrap">
                     {deployStatus.logs.join("\n")}
                   </pre>
                 )}
@@ -2900,6 +2967,7 @@ export default function VoyagerAdminPortal() {
             )}
           </div>
         )}
+        </div>
       </main>
     </div>
   );
@@ -2914,18 +2982,25 @@ function StatCard({
   value: number;
   tone?: "sky" | "emerald" | "amber" | "slate";
 }) {
-  const color =
-    tone === "emerald"
-      ? "text-emerald-400"
-      : tone === "amber"
-      ? "text-amber-400"
-      : tone === "slate"
-      ? "text-slate-400"
-      : "text-sky-400";
+  const styles = {
+    sky: { icon: Monitor, chip: "bg-brand-50 text-brand-600", bar: "from-brand-600 to-cyan-500" },
+    emerald: { icon: CheckCircle2, chip: "bg-emerald-50 text-emerald-600", bar: "from-emerald-500 to-teal-400" },
+    amber: { icon: Clock, chip: "bg-amber-50 text-amber-600", bar: "from-amber-500 to-orange-400" },
+    slate: { icon: XCircle, chip: "bg-slate-100 text-slate-500", bar: "from-slate-400 to-slate-300" },
+  }[tone];
+  const Icon = styles.icon;
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-      <div className="text-xs text-slate-400">{label}</div>
-      <div className={`text-2xl font-bold mt-1 ${color}`}>{value}</div>
+    <div className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-brand-100 hover:shadow-lg">
+      <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${styles.bar}`} />
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</div>
+          <div className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{value}</div>
+        </div>
+        <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${styles.chip}`}>
+          <Icon className="h-5 w-5" />
+        </div>
+      </div>
     </div>
   );
 }
@@ -2934,27 +3009,27 @@ function StatusBadge({ status }: { status: number }) {
   const label = DEVICE_STATUS_LABELS[status] || "Unknown";
   if (status === 2) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-600">
         <CheckCircle2 className="w-3 h-3" /> {label}
       </span>
     );
   }
   if (status === 0) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-600">
         <Clock className="w-3 h-3" /> {label}
       </span>
     );
   }
   if (status === 4) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-0.5 text-red-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-0.5 text-red-600">
         <XCircle className="w-3 h-3" /> {label}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/50 px-2.5 py-0.5 text-slate-300">
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
       {label}
     </span>
   );

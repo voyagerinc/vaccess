@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { Archivo } from "next/font/google";
 import "./globals.css";
+
+const archivo = Archivo({ subsets: ["latin"], variable: "--font-archivo", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Voyager Remote Access — Admin Portal",
@@ -12,8 +15,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-slate-950 text-slate-100 antialiased">
+    <html lang="en" className={archivo.variable}>
+      <body className="min-h-screen bg-[#f5f7fb] text-slate-900 font-sans antialiased">
         {children}
       </body>
     </html>

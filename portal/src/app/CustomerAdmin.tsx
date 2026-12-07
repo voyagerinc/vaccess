@@ -26,11 +26,11 @@ export function CustomersPanel({
   );
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-slate-800">
+    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-slate-200">
         <div>
           <h3 className="font-semibold text-base">Customers</h3>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500">
             Each customer company with its admin login. Reset a login&apos;s password, or delete the whole customer.
           </p>
         </div>
@@ -38,11 +38,11 @@ export function CustomersPanel({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Filter by company or email"
-          className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs w-64"
+          className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs w-64"
         />
       </div>
       <table className="w-full text-left text-xs">
-        <thead className="bg-slate-950 text-slate-400 uppercase">
+        <thead className="bg-white text-slate-500 uppercase">
           <tr>
             <th className="p-3">Company</th>
             <th className="p-3">Admin login (ID)</th>
@@ -51,7 +51,7 @@ export function CustomersPanel({
             <th className="p-3 text-right">Actions</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-800">
+        <tbody className="divide-y divide-slate-100">
           {shown.length === 0 && (
             <tr>
               <td colSpan={5} className="p-3 text-slate-500">
@@ -62,30 +62,30 @@ export function CustomersPanel({
           {shown.map((c) => (
             <tr key={c.id}>
               <td className="p-3">
-                <div className="font-medium text-white">{c.name}</div>
-                {c.isVendor && <div className="text-[11px] text-sky-400">Voyager (your company)</div>}
+                <div className="font-medium text-slate-900">{c.name}</div>
+                {c.isVendor && <div className="text-[11px] text-sky-600">Voyager (your company)</div>}
               </td>
               <td className="p-3 space-y-1.5">
                 {c.admins.length === 0 && <span className="text-slate-500">No admin login</span>}
                 {c.admins.map((a) => (
                   <div key={a.userId} className="flex items-center gap-2">
                     <div>
-                      <div className="text-slate-200">{a.email}</div>
+                      <div className="text-slate-800">{a.email}</div>
                       <div className="text-[11px] text-slate-500">{ROLE_LABELS[a.role]}</div>
                     </div>
                     <button
                       onClick={() => onReset(a)}
-                      className="ml-auto inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 text-sky-300 hover:bg-slate-800"
+                      className="ml-auto inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-sky-700 hover:bg-slate-100"
                     >
                       <KeyRound className="w-3 h-3" /> Reset password
                     </button>
                   </div>
                 ))}
               </td>
-              <td className="p-3 text-slate-300">
+              <td className="p-3 text-slate-700">
                 {c.userCount} · {c.deviceCount} · {c.rdpServerCount}
               </td>
-              <td className="p-3 text-slate-400">{new Date(c.createdAt).toLocaleDateString()}</td>
+              <td className="p-3 text-slate-500">{new Date(c.createdAt).toLocaleDateString()}</td>
               <td className="p-3 text-right">
                 {!c.isVendor && (
                   <button
@@ -141,25 +141,25 @@ export function DeleteCustomerDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={onClose}>
       <div
-        className="w-full max-w-md rounded-2xl border border-red-500/40 bg-slate-900 p-6 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-red-500/40 bg-white p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-white flex items-center gap-2">
-            <Trash2 className="w-4 h-4 text-red-400" /> Delete customer
+          <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+            <Trash2 className="w-4 h-4 text-red-600" /> Delete customer
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white" aria-label="Close">
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-900" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
         <form onSubmit={submit} className="space-y-3 text-sm">
-          {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">{err}</div>}
-          <p className="text-slate-300">
-            This permanently deletes <strong className="text-white">{customer.name}</strong> and everything in it:
+          {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-700">{err}</div>}
+          <p className="text-slate-700">
+            This permanently deletes <strong className="text-slate-900">{customer.name}</strong> and everything in it:
           </p>
-          <ul className="list-disc pl-5 text-xs text-slate-400 space-y-0.5">
+          <ul className="list-disc pl-5 text-xs text-slate-500 space-y-0.5">
             <li>{customer.userCount} login(s), including the admin. Their emails become free to use again.</li>
             <li>All VPN and RDP license keys of this customer.</li>
             <li>
@@ -167,16 +167,16 @@ export function DeleteCustomerDialog({
             </li>
             <li>Access policies, support tickets and the company&apos;s logs.</li>
           </ul>
-          <p className="text-xs text-red-300">This can&apos;t be undone.</p>
+          <p className="text-xs text-red-700">This can&apos;t be undone.</p>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
-              Type <strong className="text-slate-200">{customer.name}</strong> to confirm
+            <label className="block text-xs text-slate-500 mb-1">
+              Type <strong className="text-slate-800">{customer.name}</strong> to confirm
             </label>
             <input
               autoFocus
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
             />
           </div>
           <button

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Copy, KeyRound, Mail, Search, X } from "lucide-react";
 import { AdminPasswordResetResult, AdminUserDto, ROLE_LABELS, apiRequest } from "@/lib/api";
 
-const input = "w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white";
+const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Reads a reset link (#reset=CODE&email=EMAIL) from the address bar and removes it from history. */
@@ -81,20 +81,20 @@ export function PasswordRecovery({
 
   return (
     <div className="space-y-4">
-      {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300">{err}</div>}
-      {msg && <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">{msg}</div>}
+      {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-700">{err}</div>}
+      {msg && <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">{msg}</div>}
 
       {step === "request" ? (
         <form onSubmit={requestLink} className="space-y-4">
-          <p className="text-sm text-slate-400">Enter your login email. We will email you a link to choose a new password.</p>
+          <p className="text-sm text-slate-500">Enter your login email. We will email you a link to choose a new password.</p>
           {emailEnabled === false && (
-            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
               Password emails are not set up on this server yet. Ask your company administrator (or Voyager support) to
               reset your password.
             </p>
           )}
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Email</label>
+            <label className="block text-xs text-slate-500 mb-1">Email</label>
             <input type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <button
@@ -104,27 +104,27 @@ export function PasswordRecovery({
           >
             {busy ? "Sending..." : "Email me a reset link"}
           </button>
-          <button type="button" onClick={() => setStep("reset")} className="text-xs text-sky-400 hover:underline">
+          <button type="button" onClick={() => setStep("reset")} className="text-xs text-sky-600 hover:underline">
             I already have a code
           </button>
         </form>
       ) : (
         <form onSubmit={confirm} className="space-y-4">
-          <p className="text-sm text-slate-400">Choose a new password. The code from the email works once, for 30 minutes.</p>
+          <p className="text-sm text-slate-500">Choose a new password. The code from the email works once, for 30 minutes.</p>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Email</label>
+            <label className="block text-xs text-slate-500 mb-1">Email</label>
             <input type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Code from the email</label>
+            <label className="block text-xs text-slate-500 mb-1">Code from the email</label>
             <input className={`${input} font-mono`} value={code} onChange={(e) => setCode(e.target.value)} required />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">New password (min. 8 characters)</label>
+            <label className="block text-xs text-slate-500 mb-1">New password (min. 8 characters)</label>
             <input type="password" autoComplete="new-password" className={input} value={pw} onChange={(e) => setPw(e.target.value)} required />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Repeat new password</label>
+            <label className="block text-xs text-slate-500 mb-1">Repeat new password</label>
             <input type="password" autoComplete="new-password" className={input} value={pw2} onChange={(e) => setPw2(e.target.value)} required />
           </div>
           <button
@@ -134,7 +134,7 @@ export function PasswordRecovery({
           >
             {busy ? "Saving..." : "Set new password"}
           </button>
-          <button type="button" onClick={() => setStep("request")} className="text-xs text-sky-400 hover:underline">
+          <button type="button" onClick={() => setStep("request")} className="text-xs text-sky-600 hover:underline">
             Send me a new link
           </button>
         </form>
@@ -145,16 +145,16 @@ export function PasswordRecovery({
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={onClose}>
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-slate-300 bg-white p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-white flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-sky-400" /> {title}
+          <h3 className="font-semibold text-slate-900 flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-sky-600" /> {title}
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white" aria-label="Close">
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-900" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -220,18 +220,18 @@ export function ResetPasswordDialog({
   return (
     <Modal title="Reset password" onClose={onClose}>
       <div className="text-sm mb-4">
-        <div className="font-semibold text-white">{target.fullName}</div>
-        <div className="text-slate-400 text-xs">{target.email}</div>
+        <div className="font-semibold text-slate-900">{target.fullName}</div>
+        <div className="text-slate-500 text-xs">{target.email}</div>
       </div>
 
       {result ? (
         <div className="space-y-3 text-sm">
-          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">{result.message}</div>
+          <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-700">{result.message}</div>
           {result.temporaryPassword && (
             <>
-              <div className="text-xs text-slate-400">New password (shown once - give it to the user):</div>
+              <div className="text-xs text-slate-500">New password (shown once - give it to the user):</div>
               <div className="flex items-center gap-2">
-                <code className="flex-1 rounded bg-slate-950 border border-slate-700 px-3 py-2 text-slate-100">
+                <code className="flex-1 rounded bg-white border border-slate-300 px-3 py-2 text-slate-900">
                   {result.temporaryPassword}
                 </code>
                 <button
@@ -239,7 +239,7 @@ export function ResetPasswordDialog({
                   onClick={() =>
                     navigator.clipboard.writeText(`Login ID: ${target.email}\nNew password: ${result.temporaryPassword}`)
                   }
-                  className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs text-sky-600 hover:underline"
                 >
                   <Copy className="w-3 h-3" /> Copy
                 </button>
@@ -250,18 +250,18 @@ export function ResetPasswordDialog({
               </p>
             </>
           )}
-          <button onClick={onClose} className="w-full rounded-lg border border-slate-700 py-2 text-sm hover:bg-slate-800">
+          <button onClick={onClose} className="w-full rounded-lg border border-slate-300 py-2 text-sm hover:bg-slate-100">
             Done
           </button>
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-3 text-sm">
-          {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">{err}</div>}
+          {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-700">{err}</div>}
           <label className="flex items-start gap-2 cursor-pointer">
             <input type="radio" checked={mode === "set"} onChange={() => setMode("set")} className="mt-1" />
             <span>
-              <span className="text-white">Set a new password now</span>
-              <span className="block text-xs text-slate-400">You see the password once and pass it to the user.</span>
+              <span className="text-slate-900">Set a new password now</span>
+              <span className="block text-xs text-slate-500">You see the password once and pass it to the user.</span>
             </span>
           </label>
           {mode === "set" && (
@@ -275,7 +275,7 @@ export function ResetPasswordDialog({
                 className={input}
               />
               {allowDisableMfa && (
-                <label className="flex items-center gap-2 text-xs text-slate-300">
+                <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input type="checkbox" checked={disableMfa} onChange={(e) => setDisableMfa(e.target.checked)} />
                   Also turn off two-factor sign-in (lost authenticator phone)
                 </label>
@@ -291,10 +291,10 @@ export function ResetPasswordDialog({
               className="mt-1"
             />
             <span>
-              <span className="text-white inline-flex items-center gap-1">
+              <span className="text-slate-900 inline-flex items-center gap-1">
                 <Mail className="w-3.5 h-3.5" /> Email a reset link to the user
               </span>
-              <span className="block text-xs text-slate-400">
+              <span className="block text-xs text-slate-500">
                 {emailEnabled
                   ? "The user chooses their own password. The link works once, for 30 minutes."
                   : "Email is not set up on the licensing server (SMTP settings)."}
@@ -353,17 +353,17 @@ export function ChangePasswordDialog({
   return (
     <Modal title="Change my password" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3 text-sm">
-        {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">{err}</div>}
+        {err && <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-700">{err}</div>}
         <div>
-          <label className="block text-xs text-slate-400 mb-1">Current password</label>
+          <label className="block text-xs text-slate-500 mb-1">Current password</label>
           <input type="password" autoComplete="current-password" className={input} value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </div>
         <div>
-          <label className="block text-xs text-slate-400 mb-1">New password (min. 8 characters)</label>
+          <label className="block text-xs text-slate-500 mb-1">New password (min. 8 characters)</label>
           <input type="password" autoComplete="new-password" className={input} value={pw} onChange={(e) => setPw(e.target.value)} required />
         </div>
         <div>
-          <label className="block text-xs text-slate-400 mb-1">Repeat new password</label>
+          <label className="block text-xs text-slate-500 mb-1">Repeat new password</label>
           <input type="password" autoComplete="new-password" className={input} value={pw2} onChange={(e) => setPw2(e.target.value)} required />
         </div>
         <p className="text-[11px] text-slate-500">You will be signed out everywhere and sign in again with the new password.</p>
@@ -397,10 +397,10 @@ export function CustomerAccountsPanel({ token, emailEnabled }: { token: string |
   }
 
   return (
-    <div className="rounded-xl border border-sky-500/30 bg-slate-900 p-5 space-y-4">
+    <div className="rounded-xl border border-sky-500/30 bg-white p-5 space-y-4">
       <div>
-        <h3 className="font-semibold text-sky-300">Customer accounts (Voyager admin)</h3>
-        <p className="text-xs text-slate-400">
+        <h3 className="font-semibold text-sky-700">Customer accounts (Voyager admin)</h3>
+        <p className="text-xs text-slate-500">
           Find any customer&apos;s login - company admins and client PC users - and reset the password.
         </p>
       </div>
@@ -409,17 +409,17 @@ export function CustomerAccountsPanel({ token, emailEnabled }: { token: string |
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Email, name or company"
-          className="flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm"
+          className="flex-1 rounded border border-slate-300 bg-white px-3 py-1.5 text-sm"
         />
         <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white">
           <Search className="w-3.5 h-3.5" /> Search
         </button>
       </form>
-      {err && <div className="text-sm text-red-300">{err}</div>}
+      {err && <div className="text-sm text-red-700">{err}</div>}
       {users && (
-        <div className="overflow-hidden rounded-lg border border-slate-800">
+        <div className="overflow-hidden rounded-lg border border-slate-200">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950 text-slate-400 uppercase">
+            <thead className="bg-white text-slate-500 uppercase">
               <tr>
                 <th className="p-3">User</th>
                 <th className="p-3">Company / role</th>
@@ -428,7 +428,7 @@ export function CustomerAccountsPanel({ token, emailEnabled }: { token: string |
                 <th className="p-3"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-100">
               {users.length === 0 && (
                 <tr>
                   <td colSpan={5} className="p-3 text-slate-500">No matching accounts (first 100 shown).</td>
@@ -437,8 +437,8 @@ export function CustomerAccountsPanel({ token, emailEnabled }: { token: string |
               {users.map((u) => (
                 <tr key={u.id}>
                   <td className="p-3">
-                    <div className="font-semibold text-white">{u.fullName}</div>
-                    <div className="text-slate-400">{u.email}</div>
+                    <div className="font-semibold text-slate-900">{u.fullName}</div>
+                    <div className="text-slate-500">{u.email}</div>
                   </td>
                   <td className="p-3">
                     {u.organizations.map((o) => (
@@ -447,10 +447,10 @@ export function CustomerAccountsPanel({ token, emailEnabled }: { token: string |
                       </div>
                     ))}
                   </td>
-                  <td className="p-3">{u.mfaEnabled ? <span className="text-emerald-400">On</span> : "Off"}</td>
+                  <td className="p-3">{u.mfaEnabled ? <span className="text-emerald-600">On</span> : "Off"}</td>
                   <td className="p-3">{u.status}</td>
                   <td className="p-3 text-right">
-                    <button onClick={() => setTarget(u)} className="text-sky-400 hover:underline">
+                    <button onClick={() => setTarget(u)} className="text-sky-600 hover:underline">
                       Reset password
                     </button>
                   </td>
