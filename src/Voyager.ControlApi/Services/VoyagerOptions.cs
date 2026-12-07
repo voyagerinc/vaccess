@@ -28,6 +28,12 @@ public sealed class VoyagerOptions
     /// <summary>Folder holding uploaded software builds (mount a persistent volume here in Docker).</summary>
     public string? SoftwareStorePath { get; set; }
 
+    /// <summary>
+    /// Shared secret that lets the GitHub Actions build publish a new Server Manager EXE without a portal login
+    /// (header X-Voyager-Release-Token). At least 32 characters; leave empty to disable automatic publishing.
+    /// </summary>
+    public string? ReleaseUploadToken { get; set; }
+
     /// <summary>Public address of the admin portal (e.g. https://vaccess.voyager.co.in), used for links in emails.
     /// Links are never built from the request's Host header.</summary>
     public string? PortalUrl { get; set; }

@@ -40,6 +40,7 @@ services:
       Voyager__UpdaterUrl: http://updater:5190
       Voyager__PlatformAdminEmails__0: ${VOYAGER_PLATFORM_ADMIN_EMAIL:-}
       Voyager__SoftwareStorePath: /app/software
+      Voyager__ReleaseUploadToken: ${VOYAGER_RELEASE_TOKEN:-}
       Voyager__PortalUrl: ${PORTAL_ORIGIN:-https://vaccess.voyager.co.in}
       Voyager__Smtp__Host: ${SMTP_HOST:-}
       Voyager__Smtp__Port: ${SMTP_PORT:-587}

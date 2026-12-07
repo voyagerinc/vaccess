@@ -136,6 +136,12 @@ generated on first use and kept in the database (`PlatformSecrets`).
 
 ### Server Manager versions and updates
 
+- **Automatic publishing:** raise `APP_VERSION` in `voyager_build/voyager_license.py` and push to `main`. The GitHub
+  Actions workflow `.github/workflows/server-manager.yml` builds the EXE on Windows and uploads it to the license server
+  with the commit message as the note. A push without a higher version only reports "already published". One-time setup:
+  `deploy-cloud.sh` writes `VOYAGER_RELEASE_TOKEN` into `deploy/.env`; add the same value as the GitHub repository secret
+  `VOYAGER_RELEASE_TOKEN` (optional repository variable `VOYAGER_PORTAL_URL`, default https://vaccess.voyager.co.in).
+  Each run also keeps the EXE as a downloadable artifact for 30 days.
 - Every published build needs a new, higher version. Raise `APP_VERSION` in `voyager_build/voyager_license.py`
   and run `build_exe.bat`; the version is built into the EXE. Upload it under **Licensing -> Publish new build** with
   that version and a "What's new" note. Lower or equal versions, and versions that differ from the EXE's own, are

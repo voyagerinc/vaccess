@@ -1,0 +1,105 @@
+# Builds the RemoteApp Server Manager EXE on Windows and publishes it to the license server, so customer
+# admins can download it and their servers update. A build is published only when APP_VERSION in
+# voyager_build/voyager_license.py is higher than the version already on the server; otherwise the run
+# just reports "already published".
+#
+# Setup (once):
+#   - Server: deploy/.env has VOYAGER_RELEASE_TOKEN (deploy-cloud.sh generates it).
+#   - GitHub: Settings > Secrets and variables > Actions > New repository secret VOYAGER_RELEASE_TOKEN (same value).
+#   - Optional variable VOYAGER_PORTAL_URL (default https://vaccess.voyager.co.in).
+name: RDP Server Manager build & publish
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "voyager_build/**"
+      - ".github/workflows/server-manager.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: server-manager-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: voyager_build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Read APP_VERSION
+        id: ver
+        run: |
+          v=$(python -c "import re;print(re.search(r\"^APP_VERSION\s*=\s*'([0-9.]+)'\", open('voyager_license.py',encoding='utf-8').read(), re.M).group(1))")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Server Manager version: $v"
+
+      - name: Cache SumatraPDF
+        uses: actions/cache@v4
+        with:
+          path: voyager_build/vendor/SumatraPDF.exe
+          key: sumatrapdf-3.6.1
+
+      - name: Download SumatraPDF (client print agent)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path vendor\SumatraPDF.exe)) {
+            Invoke-WebRequest 'https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1.zip' -OutFile vendor\s.zip -UseBasicParsing
+            Expand-Archive vendor\s.zip vendor\s -Force
+            Move-Item vendor\s\SumatraPDF-3.6.1-32.exe vendor\SumatraPDF.exe -Force
+            Remove-Item vendor\s, vendor\s.zip -Recurse -Force
+          }
+
+      - name: Build EXE
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python make_version_info.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin --version-file version_info.txt `
+            --add-data "vendor\SumatraPDF.exe;vendor" --add-data "vendor\SumatraPDF_LICENSE.txt;vendor" `
+            --name Voyager_RemoteApp_Server_Manager Voyager_RemoteApp_Server_Manager.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item dist\Voyager_RemoteApp_Server_Manager.exe | Format-List Name, Length, VersionInfo
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Voyager_RemoteApp_Server_Manager-${{ steps.ver.outputs.version }}
+          path: voyager_build/dist/Voyager_RemoteApp_Server_Manager.exe
+          retention-days: 30
+
+      - name: Publish to license server
+        env:
+          RELEASE_TOKEN: ${{ secrets.VOYAGER_RELEASE_TOKEN }}
+          PORTAL_URL: ${{ vars.VOYAGER_PORTAL_URL || 'https://vaccess.voyager.co.in' }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::warning::Secret VOYAGER_RELEASE_TOKEN is not set - the EXE was built (see artifacts) but not published."
+            exit 0
+          fi
+          notes=$(printf '%s' "${COMMIT_MESSAGE:-Built by GitHub Actions}" | head -n 1 | cut -c1-500)
+          code=$(curl -sS -o response.json -w '%{http_code}' --max-time 600 \
+            -H "X-Voyager-Release-Token: $RELEASE_TOKEN" \
+            -F "file=@dist/Voyager_RemoteApp_Server_Manager.exe;type=application/octet-stream" \
+            --form-string "version=$VERSION" \
+            --form-string "notes=$notes" \
+            "$PORTAL_URL/api/downloads/remoteapp-server-manager")
+          body=$(cat response.json 2>/dev/null || true)
+          case "$code" in
+            200) echo "::notice::Published Server Manager $VERSION to $PORTAL_URL" ;;
+            409) echo "::notice::Server Manager $VERSION is already published. Raise APP_VERSION in voyager_build/voyager_license.py to release a new build." ;;
+            *)   echo "::error::Publish failed (HTTP $code): $body"; exit 1 ;;
+          esac

@@ -14,7 +14,8 @@ public sealed class DownloadsController(
     SoftwareStoreService softwareStore,
     RemoteAppLicenseService remoteAppLicenses,
     PlatformAdminService platformAdmins,
-    AuditService auditService) : ControllerBase
+    AuditService auditService,
+    Microsoft.Extensions.Options.IOptions<VoyagerOptions> options) : ControllerBase
 {
     private const long MaxSoftwareUploadBytes = 300L * 1024 * 1024;
 
@@ -56,9 +57,13 @@ public sealed class DownloadsController(
         return PhysicalFile(pkg.FilePath, "application/octet-stream", SoftwareStoreService.RemoteAppServerManager);
     }
 
-    /// <summary>Platform admin publishes a new build of the RemoteApp Server Manager EXE (multipart field "file").</summary>
+    /// <summary>
+    /// Publishes a new build of the RemoteApp Server Manager EXE (multipart field "file").
+    /// Callers: a platform admin from the portal, or the GitHub Actions build with header X-Voyager-Release-Token.
+    /// A version that is not newer than the published one returns 409, so CI runs without a version bump are skipped.
+    /// </summary>
     [HttpPost("remoteapp-server-manager")]
-    [Authorize]
+    [AllowAnonymous]
     [RequestSizeLimit(MaxSoftwareUploadBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxSoftwareUploadBytes)]
     public async Task<ActionResult<SoftwarePackageDto>> UploadRemoteAppServerManager(
@@ -67,7 +72,23 @@ public sealed class DownloadsController(
         [FromForm] string? notes,
         CancellationToken ct)
     {
-        if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+        Guid auditOrgId;
+        string publisher;
+        if (Request.Headers.TryGetValue(ReleaseTokenHeader, out var presented))
+        {
+            if (!IsValidReleaseToken(presented.ToString()))
+                return Unauthorized(new { error = "Invalid or disabled release token." });
+            auditOrgId = await platformAdmins.GetVendorOrganizationIdAsync(ct) ?? Guid.Empty;
+            publisher = "GitHub Actions";
+        }
+        else
+        {
+            if (User.Identity?.IsAuthenticated != true) return Unauthorized();
+            if (!await platformAdmins.IsPlatformAdminAsync(User, ct)) return Forbid();
+            auditOrgId = User.GetOrgId();
+            publisher = User.GetEmail();
+        }
+
         if (file is null || file.Length == 0)
             return BadRequest(new { error = "Choose the Voyager_RemoteApp_Server_Manager.exe file to upload." });
 
@@ -77,7 +98,7 @@ public sealed class DownloadsController(
         version = Voyager.Shared.VoyagerVersion.Normalize(version!);
         var current = await softwareStore.GetAsync(SoftwareStoreService.RemoteAppServerManager, ct);
         if (current?.Version is not null && !Voyager.Shared.VoyagerVersion.IsNewer(version, current.Version))
-            return BadRequest(new { error = $"Version {version} is not newer than the published {current.Version}. Raise APP_VERSION in voyager_license.py, rebuild, and upload again." });
+            return Conflict(new { error = $"Version {version} is not newer than the published {current.Version}. Raise APP_VERSION in voyager_license.py, rebuild, and upload again." });
 
         await using (var probe = file.OpenReadStream())
         {
@@ -90,7 +111,7 @@ public sealed class DownloadsController(
         SoftwareStoreService.PackageInfo pkg;
         try
         {
-            pkg = await softwareStore.SaveAsync(SoftwareStoreService.RemoteAppServerManager, stream, version, User.GetEmail(), ct, notes,
+            pkg = await softwareStore.SaveAsync(SoftwareStoreService.RemoteAppServerManager, stream, version, publisher, ct, notes,
                 validate: path =>
                 {
                     // A build that reports a different version than published would be offered the update forever.
@@ -107,7 +128,7 @@ public sealed class DownloadsController(
         }
 
         await auditService.LogAuditAsync(
-            User.GetOrgId(), User.GetEmail(), "SoftwarePublished", "Software", SoftwareStoreService.RemoteAppServerManager,
+            auditOrgId, publisher, "SoftwarePublished", "Software", SoftwareStoreService.RemoteAppServerManager,
             "Success", HttpContext.GetClientIp(), $"Published RemoteApp Server Manager {pkg.Version ?? ""} ({pkg.SizeBytes} bytes, sha256 {pkg.Sha256}).", ct);
 
         return Ok(new SoftwarePackageDto(SoftwareStoreService.RemoteAppServerManager, true, pkg.Version, pkg.SizeBytes, pkg.Sha256, pkg.UpdatedAt, true, null));
@@ -123,6 +144,16 @@ public sealed class DownloadsController(
         var history = await softwareStore.HistoryAsync(SoftwareStoreService.RemoteAppServerManager, ct);
         return Ok(history.Take(20).Select(r => new SoftwareReleaseDto(
             r.Version, r.PublishedAt, r.SizeBytes, r.Sha256, r.Notes, vendor ? r.PublishedBy : null)).ToList());
+    }
+
+    private const string ReleaseTokenHeader = "X-Voyager-Release-Token";
+
+    private bool IsValidReleaseToken(string presented)
+    {
+        var expected = options.Value.ReleaseUploadToken;
+        if (string.IsNullOrWhiteSpace(expected) || expected.Length < 32 || string.IsNullOrEmpty(presented)) return false;
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(presented), Encoding.UTF8.GetBytes(expected));
     }
 
     private async Task<(bool Allowed, string? Reason)> CanDownloadLicensedSoftwareAsync(CancellationToken ct)

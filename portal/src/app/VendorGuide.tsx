@@ -139,11 +139,14 @@ export function VendorGuide({ onNavigate, serverManagerVersion }: { onNavigate: 
         <Steps>
           <li>
             Raise <code className="text-sky-700">APP_VERSION</code> in{" "}
-            <code className="text-sky-700">voyager_build\voyager_license.py</code>, then build the EXE with{" "}
-            <code className="text-sky-700">voyager_build\build_exe.bat</code>. The version is built into the EXE.
+            <code className="text-sky-700">voyager_build\voyager_license.py</code> and push to GitHub. GitHub Actions builds
+            the EXE and publishes it here automatically, with the commit message as the note (needs the{" "}
+            <code className="text-sky-700">VOYAGER_RELEASE_TOKEN</code> secret). A push that doesn&apos;t raise the version
+            publishes nothing.
           </li>
           <li>
-            Upload it at <strong>Licensing → Publish new build (vendor only)</strong> with the same version number and a
+            Or by hand: build with <code className="text-sky-700">voyager_build\build_exe.bat</code> and upload it at{" "}
+            <strong>Licensing → Publish new build (vendor only)</strong> with the same version number and a
             short &quot;What&apos;s new&quot; note (up to 300 MB). A version that isn&apos;t higher than the last one, or that
             differs from the EXE&apos;s own, is refused.
             {serverManagerVersion ? (

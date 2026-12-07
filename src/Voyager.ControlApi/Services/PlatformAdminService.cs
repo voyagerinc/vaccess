@@ -37,6 +37,10 @@ public sealed class PlatformAdminService(VoyagerDbContext db, IOptions<VoyagerOp
         return vendorOrgId == user.GetOrgId() && user.GetOrgRole() == OrganizationRole.Owner;
     }
 
+    /// <summary>The oldest organization (the vendor's), used to file audit entries for automated actions.</summary>
+    public Task<Guid?> GetVendorOrganizationIdAsync(CancellationToken ct = default) =>
+        db.Organizations.OrderBy(o => o.CreatedAt).Select(o => (Guid?)o.Id).FirstOrDefaultAsync(ct);
+
     /// <summary>The vendor's own organizations (any member is a configured platform admin, or the oldest organization)
     /// - these can never be deleted as "customers".</summary>
     public async Task<bool> IsVendorOrganizationAsync(Guid organizationId, CancellationToken ct = default)

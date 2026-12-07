@@ -19,5 +19,18 @@ if [ ! -f .env ]; then
   echo "Edit $SCRIPT_DIR/.env to set VOYAGER_DOMAIN before re-running if using a custom domain."
 fi
 
+# Token for automatic Server Manager publishing from GitHub Actions (also added to an existing .env).
+if ! grep -q '^VOYAGER_RELEASE_TOKEN=.\{32,\}' .env; then
+  RELEASE_TOKEN=$(openssl rand -hex 32)
+  if grep -q '^VOYAGER_RELEASE_TOKEN=' .env; then
+    sed -i "s|^VOYAGER_RELEASE_TOKEN=.*|VOYAGER_RELEASE_TOKEN=$RELEASE_TOKEN|" .env
+  else
+    printf '\nVOYAGER_RELEASE_TOKEN=%s\n' "$RELEASE_TOKEN" >> .env
+  fi
+  echo "Generated VOYAGER_RELEASE_TOKEN for automatic Server Manager publishing."
+  echo "Add it to GitHub: repository Settings > Secrets and variables > Actions > New secret VOYAGER_RELEASE_TOKEN"
+  echo "  (show it with: grep VOYAGER_RELEASE_TOKEN $SCRIPT_DIR/.env)"
+fi
+
 docker compose up -d --build
 echo "Voyager Cloud Stack is running. Check health: docker compose ps"

@@ -41,6 +41,7 @@ public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLi
 {
     public const string PlatformAdminEmail = "vendor-admin@voyager.test";
     public CapturingEmailService Email { get; } = new();
+    public const string ReleaseToken = "test-release-token-0123456789abcdef0123456789";
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voyager_test_{Guid.NewGuid():N}.db");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -55,6 +56,7 @@ public sealed class VoyagerApiFactory : WebApplicationFactory<Program>, IAsyncLi
                 ["Voyager:AuthRateLimitPerMinute"] = "1000",
                 ["Voyager:PlatformAdminEmails:0"] = PlatformAdminEmail,
                 ["Voyager:PortalUrl"] = "https://portal.voyager.test",
+                ["Voyager:ReleaseUploadToken"] = ReleaseToken,
                 ["Voyager:SoftwareStorePath"] = Path.Combine(Path.GetTempPath(), $"voyager_sw_{Guid.NewGuid():N}")
             });
         });
@@ -846,6 +848,43 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
     }
 
     [Fact]
+    public async Task RdpServerManager_GitHubActionsPublishesWithReleaseToken()
+    {
+        var vendor = factory.CreateClient();
+        await SignInAsPlatformAdminAsync(vendor);
+        var info = await vendor.GetFromJsonAsync<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info");
+        var next = info?.Version is { } v && Version.TryParse(v, out var cur) && cur.Major >= 2
+            ? $"{cur.Major}.{cur.Minor}.{cur.Build + 1}"
+            : "2.0.0";
+
+        async Task<HttpResponseMessage> CiUpload(string? token, string version)
+        {
+            var ci = factory.CreateClient();
+            if (token is not null) ci.DefaultRequestHeaders.Add("X-Voyager-Release-Token", token);
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(Encoding.ASCII.GetBytes($"MZ-ci-{version}")), "file", "Voyager_RemoteApp_Server_Manager.exe");
+            form.Add(new StringContent(version), "version");
+            form.Add(new StringContent("Built by CI"), "notes");
+            return await ci.PostAsync("/api/downloads/remoteapp-server-manager", form);
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await CiUpload(null, next)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await CiUpload("wrong-token-wrong-token-wrong-token-1", next)).StatusCode);
+
+        var ok = await CiUpload(VoyagerApiFactory.ReleaseToken, next);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var published = await vendor.GetFromJsonAsync<SoftwarePackageDto>("/api/downloads/remoteapp-server-manager/info");
+        Assert.Equal(next, published!.Version);
+
+        // Pushing again without raising the version is a no-op the workflow treats as "already published".
+        Assert.Equal(HttpStatusCode.Conflict, (await CiUpload(VoyagerApiFactory.ReleaseToken, next)).StatusCode);
+
+        var history = await vendor.GetFromJsonAsync<List<SoftwareReleaseDto>>("/api/downloads/remoteapp-server-manager/history");
+        Assert.Equal("GitHub Actions", history![0].PublishedBy);
+        Assert.Equal("Built by CI", history[0].Notes);
+    }
+
+    [Fact]
     public async Task RdpServerManager_NewVersionPerBuild_History_AndCompanyAdminPushesUpdate()
     {
         var vendor = factory.CreateClient();
@@ -862,7 +901,7 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
 
         // Every build needs a new, higher version
         var same = await Upload(v1, Encoding.ASCII.GetBytes("MZ-again"));
-        Assert.Equal(HttpStatusCode.BadRequest, same.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, same.StatusCode);
         Assert.Contains("not newer", await same.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.BadRequest, (await Upload("", Encoding.ASCII.GetBytes("MZ-noversion"))).StatusCode);
 
