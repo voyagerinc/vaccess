@@ -1,4 +1,4 @@
-"""Server Manager tabs: Users & Sessions, Server Policy, Security, Web Access (HTML5), Support & Updates.
+"""Server Manager tabs: Remote Desktop, Users & Sessions, Server Policy, Security, Web Access (HTML5), Support & Updates.
 
 Each tab gets the main App, which provides: root, status, cfg, apps, lm (license manager), require_license(),
 run_bg(work, done, busy), progress(text), save(), and the repair helpers used by support fixes.
@@ -11,6 +11,7 @@ import voyager_users as vu
 import voyager_policy as vpol
 import voyager_security as vsec
 import voyager_webaccess as vweb
+import voyager_rdp as vrdp
 import voyager_support as vsup
 import voyager_license as vl
 
@@ -263,6 +264,160 @@ class WorkingHoursDialog:
 
 
 # ====================================================================== Server Policy
+class RemoteDesktopTab:
+    """Turn RDP on/off, single or multiple sessions (Local Group Policy) and the way to browser (HTML5) access."""
+
+    def __init__(self, nb, app):
+        self.app = app
+        page = ttk.Frame(nb, padding=10)
+        nb.add(page, text='Remote Desktop')
+        ttk.Label(page, text='Turn Remote Desktop on, choose how sessions work, and let users connect from a web browser.',
+                  foreground=MUTED).pack(anchor='w')
+
+        # --- 1. Remote Desktop on/off
+        on = ttk.LabelFrame(page, text='1. Remote Desktop (RDP)', padding=10)
+        on.pack(fill='x', pady=(8, 0))
+        self.rdp_state = tk.StringVar(value='Checking...')
+        self.rdp_label = ttk.Label(on, textvariable=self.rdp_state, font=('Segoe UI', 11, 'bold'))
+        self.rdp_label.grid(row=0, column=0, columnspan=4, sticky='w')
+        self.rdp_detail = tk.StringVar()
+        ttk.Label(on, textvariable=self.rdp_detail, foreground=MUTED, justify='left').grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 6))
+        btns = ttk.Frame(on)
+        btns.grid(row=2, column=0, columnspan=4, sticky='w')
+        ttk.Button(btns, text='Enable Remote Desktop', command=self.enable).pack(side='left')
+        ttk.Button(btns, text='Disable Remote Desktop', command=self.disable).pack(side='left', padx=6)
+        ttk.Button(btns, text='Refresh', command=self.refresh).pack(side='left')
+        ttk.Label(on, text='Enabling also starts the Remote Desktop service and opens the RDP port in Windows Firewall. '
+                  'Users need "Remote Desktop" ticked on the Users & Sessions tab.', foreground=MUTED, wraplength=900
+                  ).grid(row=3, column=0, columnspan=4, sticky='w', pady=(6, 0))
+
+        # --- 2. Single or multiple sessions (Group Policy)
+        ses = ttk.LabelFrame(page, text='2. Sessions per user (Local Group Policy)', padding=10)
+        ses.pack(fill='x', pady=(8, 0))
+        self.mode = tk.StringVar(value=vrdp.SINGLE)
+        ttk.Radiobutton(ses, text='Single session - a user who connects again goes back to the same session (recommended)',
+                        variable=self.mode, value=vrdp.SINGLE).grid(row=0, column=0, columnspan=3, sticky='w')
+        ttk.Radiobutton(ses, text='Multiple sessions - every connection opens a new, separate session for the same user',
+                        variable=self.mode, value=vrdp.MULTI).grid(row=1, column=0, columnspan=3, sticky='w')
+        ttk.Button(ses, text='Apply session mode', command=self.apply_mode).grid(row=2, column=0, sticky='w', pady=(6, 0))
+        self.mode_note = tk.StringVar()
+        ttk.Label(ses, textvariable=self.mode_note, foreground=MUTED, wraplength=900, justify='left').grid(row=3, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        ttk.Label(ses, text='Saved as "Restrict Remote Desktop Services users to a single Remote Desktop Services session" in '
+                  + vrdp.GPO_PATH_HINT + '.', foreground=MUTED, wraplength=900).grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self.capacity = tk.StringVar()
+        ttk.Label(ses, textvariable=self.capacity, wraplength=900, justify='left').grid(row=5, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        self.rdsh_btn = ttk.Button(ses, text='Install Remote Desktop Session Host role (many users)', command=self.install_rdsh)
+        self.rdsh_btn.grid(row=6, column=0, sticky='w', pady=(4, 0))
+        self.rdsh_btn.grid_remove()
+
+        # --- 3. Browser access
+        web = ttk.LabelFrame(page, text='3. Browser access (HTML5) - Remote Desktop in Chrome, Edge, Safari, phones and tablets', padding=10)
+        web.pack(fill='x', pady=(8, 0))
+        self.web_state = tk.StringVar()
+        ttk.Label(web, textvariable=self.web_state, justify='left').grid(row=0, column=0, columnspan=3, sticky='w')
+        wb = ttk.Frame(web)
+        wb.grid(row=1, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        ttk.Button(wb, text='Set up browser access...', command=self.open_web).pack(side='left')
+        ttk.Button(wb, text='Open in browser', command=lambda: webbrowser.open('https://localhost/voyager/')).pack(side='left', padx=6)
+        ttk.Label(web, text='Users sign in with their Windows user and click "Full desktop" (or a published program). Nothing to install on their device.',
+                  foreground=MUTED, wraplength=900).grid(row=2, column=0, columnspan=3, sticky='w', pady=(6, 0))
+
+        self.loaded = False
+        page.bind('<Visibility>', lambda _e: self._first_load())
+
+    def _first_load(self):
+        if not self.loaded:
+            self.loaded = True
+            self.refresh()
+
+    def refresh(self):
+        self.app.run_bg(vrdp.status, self.show, 'Reading Remote Desktop settings...', quiet_errors=True)
+
+    def show(self, st):
+        if not st:
+            return
+        if st['enabled']:
+            self.rdp_state.set('Remote Desktop is ON')
+            self.rdp_label.configure(foreground=OK)
+        else:
+            self.rdp_state.set('Remote Desktop is OFF - nobody can connect')
+            self.rdp_label.configure(foreground=BAD)
+        detail = (f"Service: {st['service']} ({st['start_mode'] or '-'})     Port: {st['port']}     "
+                  f"Firewall: {'open' if st['firewall_open'] else 'closed'}     "
+                  f"Network Level Authentication: {'on' if st['nla'] else 'off'}")
+        if st['os']:
+            detail += f"\n{st['os']}"
+        if st['deny_from_other_policy']:
+            detail += '\nA domain Group Policy turns Remote Desktop off - it overrides this server.'
+        self.rdp_detail.set(detail)
+
+        self.mode.set(vrdp.SINGLE if st['single'] else vrdp.MULTI)
+        note = f"Now: {'single session per user' if st['single'] else 'multiple sessions per user'}."
+        if st['single_from_other_policy']:
+            note += ' (Set by a domain Group Policy, which overrides the choice here.)'
+        self.mode_note.set(note)
+        self.capacity.set(vrdp.capacity_text(st))
+        if st['server'] and st['rdsh'] is False:
+            self.rdsh_btn.grid()
+        else:
+            self.rdsh_btn.grid_remove()
+
+        w = vweb.status()
+        if w['gateway'] and w['portal']:
+            self.web_state.set(f"Browser access is ready: {vweb.portal_url(self.app.address.get().strip())}")
+        elif w['gateway']:
+            self.web_state.set('The HTML5 gateway is installed - click "Set up browser access" and then "Update portal".')
+        else:
+            self.web_state.set('Browser access is not installed yet.')
+        self.app.update_server_status()
+
+    def enable(self):
+        if not self.app.require_license():
+            return
+        self.app.run_bg(vrdp.enable_rdp, lambda st: (self.show(st), self.app.status.set('Remote Desktop is on.')),
+                        'Turning Remote Desktop on...')
+
+    def disable(self):
+        if not self.app.require_license():
+            return
+        if not messagebox.askyesno('Disable Remote Desktop',
+                                   'Turn Remote Desktop OFF?\n\nNobody can connect any more - including published programs, '
+                                   'the client installer and browser access. People already connected stay connected until they sign out.\n\n'
+                                   'If you are connected to this server by Remote Desktop yourself, you will not be able to reconnect.'):
+            return
+        self.app.run_bg(vrdp.disable_rdp, lambda st: (self.show(st), self.app.status.set('Remote Desktop is off.')),
+                        'Turning Remote Desktop off...')
+
+    def apply_mode(self):
+        if not self.app.require_license():
+            return
+        mode = self.mode.get()
+        label = 'single session per user' if mode == vrdp.SINGLE else 'multiple sessions per user'
+        self.app.run_bg(lambda: vrdp.set_session_mode(mode), lambda st: (
+            self.show(st), self.app.status.set(f'Session mode: {label} (Local Group Policy). Applies to new sign-ins.')),
+            'Updating Group Policy...')
+
+    def install_rdsh(self):
+        if not self.app.require_license():
+            return
+        if not messagebox.askyesno('Remote Desktop Session Host',
+                                   'Install the Remote Desktop Session Host role?\n\nIt lets many users work on this server at the same time. '
+                                   'Windows asks for a restart afterwards. After a 120-day grace period Windows needs Remote Desktop '
+                                   'client access licences (RDS CALs) from Microsoft.'):
+            return
+
+        def done(restart):
+            self.refresh()
+            messagebox.showinfo('Remote Desktop Session Host', 'The role is installed.' +
+                                ('\n\nRestart the server to finish.' if restart else ''))
+        self.app.run_bg(lambda: vrdp.install_session_host(self.app.progress), done, 'Installing Remote Desktop Session Host...')
+
+    def open_web(self):
+        web_tab = getattr(self.app, 'web_tab', None)
+        if web_tab is not None:
+            self.app.nb.select(web_tab.page)
+
+
 class PolicyTab:
     def __init__(self, nb, app):
         self.app = app
@@ -522,6 +677,7 @@ class WebAccessTab:
     def __init__(self, nb, app):
         self.app = app
         page = ttk.Frame(nb, padding=10)
+        self.page = page
         nb.add(page, text='Web Access (HTML5)')
         ttk.Label(page, text='Users open the published programs in any web browser (Chrome, Edge, Safari, phones and tablets) - nothing to install.',
                   foreground=MUTED).pack(anchor='w')
@@ -597,9 +753,16 @@ class WebAccessTab:
     def install(self):
         if not self.app.require_license():
             return
-        if not self.app.apps:
-            messagebox.showinfo('Web access', 'Publish at least one program on the Programs tab first.')
+        self.app.cfg['web_desktop_tile'] = self.desktop.get()
+        if not self.app.apps and not self.desktop.get():
+            messagebox.showinfo('Web access', 'Publish a program on the Programs tab, or tick "Show a Full desktop tile" '
+                                'so users get the whole Remote Desktop in the browser.')
             return
+        if not vrdp.status()['enabled']:
+            if not messagebox.askyesno('Web access', 'Remote Desktop is turned off on this server, so browser access cannot '
+                                       'connect.\n\nTurn Remote Desktop on now?'):
+                return
+            vrdp.enable_rdp()
         if not messagebox.askyesno('Web access', 'Install HTML5 web access on this server?\n\nThis enables the IIS web server, downloads the '
                                    'Myrtille gateway (~42 MB) from GitHub and opens port 443. It can take 5-15 minutes.'):
             return

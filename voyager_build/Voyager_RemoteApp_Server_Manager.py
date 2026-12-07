@@ -667,6 +667,7 @@ class App:
         ttk.Checkbutton(bottom, text='Sign RDP files (no "Unknown publisher" warning)',
                         variable=self.sign_rdp).pack(side='right', padx=12)
 
+        self.rdp_tab = vt.RemoteDesktopTab(self.nb, self)
         vt.UsersTab(self.nb, self)
         vt.PolicyTab(self.nb, self)
         vt.SecurityTab(self.nb, self)
@@ -694,7 +695,10 @@ class App:
             self.tree.insert('', 'end', iid=str(i), values=(a['display'], a['alias'], a['program'], a.get('workdir', ''), st))
 
     def update_server_status(self):
-        deny = reg_read(r'SYSTEM\CurrentControlSet\Control\Terminal Server', 'fDenyTSConnections', 0)
+        # A policy value (Group Policy) wins over the plain setting, as in Windows.
+        deny = reg_read(r'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services', 'fDenyTSConnections', None)
+        if deny is None:
+            deny = reg_read(r'SYSTEM\CurrentControlSet\Control\Terminal Server', 'fDenyTSConnections', 0)
         port = reg_read(r'SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp', 'PortNumber', 3389)
         self.server_status.set(f"Remote Desktop: {'DISABLED' if deny else 'Enabled'}  |  Listening port on server: {port}\n{print_status()}")
 

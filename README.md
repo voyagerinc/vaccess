@@ -119,7 +119,7 @@ the same email and it is activated on their existing company.
 
 ### Server Manager admin tools (TSplus-style) and Voyager support
 
-The Server Manager has these tabs: **Programs**, **Users & Sessions**, **Server Policy**, **Security**, **Web Access (HTML5)** and **Support & Updates**.
+The Server Manager has these tabs: **Programs**, **Remote Desktop** (enable RDP, single or multiple sessions per user via local Group Policy, browser access), **Users & Sessions**, **Server Policy**, **Security**, **Web Access (HTML5)** and **Support & Updates**.
 See `voyager_build/README.md` for details.
 
 - **Updates**: publish a new build as in step 1. Servers see it under **Support & Updates > Check for updates**. The EXE is downloaded

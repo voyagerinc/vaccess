@@ -22,7 +22,6 @@ SETTINGS = [
     ('RemoteAppLogoffTimeLimit', 'Log off RemoteApp sessions after the last program closes (minutes)', 'minutes', None, None),
     ('MaxInstanceCount', 'Maximum simultaneous connections', 'count', None, None),
     ('fResetBroken', 'End the session (log off) when a time limit is reached', 'bool', 1, None),
-    ('fSingleSessionPerUser', 'Restrict each user to a single session', 'bool', 1, 0),
     ('fDisableClip', 'Block clipboard redirection', 'bool', 1, None),
     ('fDisableCdm', 'Block drive redirection (also stops the Voyager Universal Printer)', 'bool', 1, None),
     ('fDisableCpm', "Block users' own printers", 'bool', 1, None),
@@ -38,7 +37,7 @@ SETTINGS = [
 ]
 GROUPS = [
     ('Session time limits', ['MaxIdleTime', 'MaxDisconnectionTime', 'MaxConnectionTime', 'RemoteAppLogoffTimeLimit', 'fResetBroken']),
-    ('Connections', ['MaxInstanceCount', 'fSingleSessionPerUser']),
+    ('Connections', ['MaxInstanceCount']),
     ('Device redirection', ['fDisableClip', 'fDisableCdm', 'fDisableCpm', 'fDisableCcm', 'fDisableLPT', 'fDisableAudioCapture', 'fDisablePNPRedir']),
     ('Security', ['UserAuthentication', 'SecurityLayer', 'MinEncryptionLevel', 'fPromptForPassword']),
     ('Appearance', ['fNoRemoteDesktopWallpaper']),
