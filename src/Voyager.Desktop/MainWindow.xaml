@@ -125,6 +125,7 @@
                     <Grid Margin="0,12,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -149,7 +150,27 @@
                                        Foreground="{StaticResource TextMuted}" FontSize="12" Text="License: --" />
                         </Grid>
 
-                        <ListView x:Name="DevicesListView" Grid.Row="1" Background="Transparent" BorderThickness="0"
+                        <!-- VPN STATUS (shown while this PC has a VPN to an office PC) -->
+                        <Border x:Name="VpnBar" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,12" Padding="14,10"
+                                CornerRadius="8" Background="#0F2A22" BorderBrush="{StaticResource AccentGreen}" BorderThickness="1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="VpnTitleText" FontSize="14" FontWeight="SemiBold" Text="VPN" />
+                                    <TextBlock x:Name="VpnDetailText" FontSize="12" Foreground="{StaticResource TextMuted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="VpnRdpButton" Content="Remote Desktop" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="VpnRdp_Click" />
+                                    <Button x:Name="VpnShareButton" Content="Open shared folders" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="VpnShare_Click" />
+                                    <Button x:Name="VpnDisconnectButton" Content="Disconnect VPN" Style="{StaticResource SecondaryButton}" Click="VpnDisconnect_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <ListView x:Name="DevicesListView" Grid.Row="2" Background="Transparent" BorderThickness="0"
                                   HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem">
@@ -168,6 +189,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="150" />
                                                 <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
@@ -195,6 +217,10 @@
                                             <Button Grid.Column="3" Content="Connect via RDP" Style="{StaticResource PrimaryButton}"
                                                     VerticalAlignment="Center" Tag="{Binding Id}" Click="ConnectRdp_Click"
                                                     IsEnabled="{Binding CanConnect}" />
+                                            <Button Grid.Column="4" Content="Connect VPN" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                                    VerticalAlignment="Center" Tag="{Binding Id}" Click="ConnectVpn_Click"
+                                                    IsEnabled="{Binding CanConnect}"
+                                                    ToolTip="Join this office PC's network: Remote Desktop and shared folders over an encrypted tunnel" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>

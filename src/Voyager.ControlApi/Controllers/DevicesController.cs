@@ -19,6 +19,7 @@ public sealed class DevicesController(
     LicenseService licenseService,
     AgentReleaseService releaseService,
     AuditService auditService,
+    VpnSessionService vpnSessions,
     IOptions<VoyagerOptions> options) : ControllerBase
 {
     private readonly VoyagerOptions _options = options.Value;
@@ -325,8 +326,18 @@ public sealed class DevicesController(
             await db.SaveChangesAsync(ct);
         }
 
+        List<VpnClientPeerDto>? vpnClients = null;
+        string? vpnSubnet = null;
+        if (device.Status == DeviceStatus.Online)
+        {
+            vpnClients = await vpnSessions.ListForGatewayAsync(device, ct);
+            var deviceOrg = await db.Organizations.FirstAsync(o => o.Id == device.OrganizationId, ct);
+            vpnSubnet = VpnSessionService.ClientSubnet(deviceOrg);
+        }
+
         return Ok(new DeviceHeartbeatResponse(
-            device.Status, device.PrivateOverlayIp, false, peers, release.Version, DateTimeOffset.UtcNow, pendingTunnels, pendingUpdate));
+            device.Status, device.PrivateOverlayIp, false, peers, release.Version, DateTimeOffset.UtcNow, pendingTunnels, pendingUpdate,
+            vpnClients, vpnSubnet));
     }
 
     [Authorize]

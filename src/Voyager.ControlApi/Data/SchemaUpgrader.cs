@@ -119,6 +119,23 @@ public static class SchemaUpgrader
                 );
                 CREATE INDEX IF NOT EXISTS "IX_SupportMessages_TicketId" ON "SupportMessages" ("TicketId");
 
+                CREATE TABLE IF NOT EXISTS "VpnSessions" (
+                    "Id" uuid NOT NULL PRIMARY KEY,
+                    "OrganizationId" uuid NOT NULL,
+                    "UserId" uuid NOT NULL,
+                    "UserEmail" text NOT NULL,
+                    "GatewayDeviceId" uuid NOT NULL,
+                    "ClientPeerId" uuid NOT NULL,
+                    "ClientPublicKey" text NOT NULL,
+                    "ClientName" text NOT NULL,
+                    "ClientAddress" text NOT NULL,
+                    "CreatedAt" timestamp with time zone NOT NULL,
+                    "ExpiresAt" timestamp with time zone NOT NULL,
+                    "Revoked" boolean NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_VpnSessions_OrganizationId" ON "VpnSessions" ("OrganizationId");
+                CREATE INDEX IF NOT EXISTS "IX_VpnSessions_GatewayDeviceId" ON "VpnSessions" ("GatewayDeviceId");
+
                 ALTER TABLE "IssuedLicenses" ADD COLUMN IF NOT EXISTS "Product" integer NOT NULL DEFAULT 0;
 
                 ALTER TABLE "Devices" ADD COLUMN IF NOT EXISTS "UpdateRequested" boolean NOT NULL DEFAULT false;
@@ -205,6 +222,23 @@ public static class SchemaUpgrader
                     "CreatedAt" INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS "IX_SupportMessages_TicketId" ON "SupportMessages" ("TicketId");
+
+                CREATE TABLE IF NOT EXISTS "VpnSessions" (
+                    "Id" TEXT NOT NULL PRIMARY KEY,
+                    "OrganizationId" TEXT NOT NULL,
+                    "UserId" TEXT NOT NULL,
+                    "UserEmail" TEXT NOT NULL,
+                    "GatewayDeviceId" TEXT NOT NULL,
+                    "ClientPeerId" TEXT NOT NULL,
+                    "ClientPublicKey" TEXT NOT NULL,
+                    "ClientName" TEXT NOT NULL,
+                    "ClientAddress" TEXT NOT NULL,
+                    "CreatedAt" INTEGER NOT NULL,
+                    "ExpiresAt" INTEGER NOT NULL,
+                    "Revoked" INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS "IX_VpnSessions_OrganizationId" ON "VpnSessions" ("OrganizationId");
+                CREATE INDEX IF NOT EXISTS "IX_VpnSessions_GatewayDeviceId" ON "VpnSessions" ("GatewayDeviceId");
                 """, ct);
 
             await EnsureSqliteColumnAsync(db, "IssuedLicenses", "Product", "INTEGER NOT NULL DEFAULT 0", ct);

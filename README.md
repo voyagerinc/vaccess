@@ -198,6 +198,29 @@ One version number covers the VPN server agent (Windows service) and the client 
 
 The **Customers' versions** table shows which versions each customer runs.
 
+## VPN to the office: shared folders and Remote Desktop
+
+Besides **Connect via RDP**, a user can **Connect VPN** to an office PC from the Voyager desktop app. That gives a real
+encrypted network tunnel (WireGuard), so the laptop can open the office PC's **shared folders** (`\\<office IP>\share`),
+use Remote Desktop on whatever port that PC uses, ping it, and so on. No port forwarding or static IP is needed: the
+tunnel runs through the Voyager UDP relay (`51821/udp` on the cloud server) and stays end-to-end encrypted.
+
+* **Who may connect:** the same rules as RDP. Admins can reach every device; other users need an access policy for
+  that device. Access is checked again every 10 minutes, so removing someone's policy ends their VPN.
+* **Office PC (gateway):** nothing to do. Its Voyager agent installs WireGuard for Windows (official MSI, checksum
+  pinned) the first time someone connects, runs the tunnel `voyager-gw`, and adds the firewall group **Voyager VPN**
+  allowing only VPN laptops (`100.96.<org>.0/24`) to reach Remote Desktop, file sharing (445/139) and ping.
+* **Laptop:** download **Voyager client with VPN** in the portal (Devices → downloads), run
+  `Install-VoyagerClient.cmd` once as administrator (this installs the app and its background service without
+  adding the laptop as a managed device), sign in, then click **Connect VPN** on an office PC. The bar at the top
+  shows the status and has **Remote Desktop**, **Open shared folders** and **Disconnect VPN** buttons.
+  Closing the app or signing out disconnects the VPN.
+* **Addresses:** each laptop gets `100.96.<org>.x` and sees the office PC at its Voyager address (`100.64.<org>.y`,
+  shown in the device list). Only that one address is routed into the tunnel; the laptop's internet traffic is untouched.
+* **Admins** can list live VPN connections with `GET /api/vpn/sessions`; connects and refusals are in the audit log
+  (`VpnConnected`, `VpnConnectDenied`, `VpnDisconnected`).
+* Reaching other machines on the office LAN (not just the office PC itself) is planned as a next step.
+
 ## Windows Service Installation & Upgrade
 
 Publish Agent + Desktop and install as an auto-starting Windows Service (`VoyagerRemoteAgent`):

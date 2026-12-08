@@ -10,6 +10,7 @@ namespace Voyager.Agent;
 public sealed class AgentWorkerService(
     AgentStateStore stateStore,
     WireGuardTunnelManager tunnelManager,
+    VpnManager vpn,
     AgentUpdater updater,
     HttpClient httpClient,
     ILogger<AgentWorkerService> logger) : BackgroundService
@@ -96,6 +97,9 @@ public sealed class AgentWorkerService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         AddLog($"Voyager Windows Agent v{AgentVersion} started on {Environment.MachineName}.");
+        vpn.Log = AddLog;
+        try { await vpn.CleanUpStaleClientTunnelAsync(stoppingToken); }
+        catch (Exception ex) { logger.LogDebug(ex, "VPN start-up cleanup failed."); }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -176,6 +180,7 @@ public sealed class AgentWorkerService(
         {
             _currentStatus = DeviceStatus.Revoked;
             tunnelManager.TearDownAllTunnels("Device revoked by administrator");
+            _ = vpn.SyncGatewayAsync([], hb.VpnClientSubnet, 3389, CancellationToken.None);
             AddLog("CRITICAL: Device has been revoked by administrator. Tunnels closed.");
             return;
         }
@@ -183,6 +188,11 @@ public sealed class AgentWorkerService(
         if (hb.Status is DeviceStatus.Online or DeviceStatus.Approved)
         {
             tunnelManager.SyncWireGuardConfig(hb.Peers);
+
+            // Laptops connected to this office PC by VPN. Runs in the background: the first one may install WireGuard.
+            var vpnClients = hb.VpnClients ?? [];
+            var rdpPort = ReadRdpPort() ?? 3389;
+            _ = Task.Run(() => vpn.SyncGatewayAsync(vpnClients, hb.VpnClientSubnet, rdpPort, ct), CancellationToken.None);
 
             if (hb.PendingTunnels is { Count: > 0 })
             {

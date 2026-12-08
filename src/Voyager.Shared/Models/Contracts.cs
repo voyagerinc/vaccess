@@ -193,8 +193,73 @@ public sealed record DeviceHeartbeatResponse(
     string? LatestAgentVersion,
     DateTimeOffset ServerTimeUtc,
     List<PendingTunnelInstruction>? PendingTunnels = null,
-    AgentUpdateInstruction? PendingUpdate = null
+    AgentUpdateInstruction? PendingUpdate = null,
+    /// <summary>Laptops connected to this device by VPN (this device is their office gateway).</summary>
+    List<VpnClientPeerDto>? VpnClients = null,
+    /// <summary>Address range of this organization's VPN laptops, e.g. 100.96.12.0/24.</summary>
+    string? VpnClientSubnet = null
 );
+
+// ---------------------------------------------------------------- VPN (laptop <-> office) sessions
+/// <summary>A signed-in user's laptop asks for a VPN tunnel to an office device.</summary>
+public sealed record VpnSessionRequest(Guid GatewayDeviceId, string ClientPublicKey, string? ClientName);
+
+/// <summary>Everything the laptop needs to bring the tunnel up (WireGuard settings + relay path).</summary>
+public sealed record VpnSessionResponse(
+    Guid SessionId,
+    Guid ClientPeerId,
+    string ClientAddress,
+    Guid GatewayDeviceId,
+    string GatewayHostname,
+    string GatewayDisplayName,
+    string GatewayOverlayIp,
+    string GatewayPublicKey,
+    int GatewayRdpPort,
+    List<string> AllowedIps,
+    string RelayEndpoint,
+    string RelayToken,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>Sent to the office gateway on heartbeat: a laptop allowed to connect, and how to reach it.</summary>
+public sealed record VpnClientPeerDto(
+    Guid SessionId,
+    Guid ClientPeerId,
+    string ClientPublicKey,
+    string ClientAddress,
+    string UserEmail,
+    string RelayEndpoint,
+    string RelayToken,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>Active VPN connection, as shown to admins.</summary>
+public sealed record VpnSessionDto(
+    Guid Id,
+    string UserEmail,
+    string ClientName,
+    string ClientAddress,
+    Guid GatewayDeviceId,
+    string GatewayHostname,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>Desktop app -> local agent: bring the laptop's VPN tunnel up with this session.</summary>
+public sealed record AgentVpnUpCommand(VpnSessionResponse Session);
+
+/// <summary>State of the laptop's VPN tunnel, from the local agent.</summary>
+public sealed record AgentVpnStatus(
+    bool Connected,
+    string State,
+    Guid? SessionId,
+    string? GatewayHostname,
+    string? GatewayOverlayIp,
+    int? GatewayRdpPort,
+    string? ClientAddress,
+    bool RelayRegistered,
+    long BytesSent,
+    long BytesReceived,
+    DateTimeOffset? LastReceivedUtc,
+    string? Error,
+    string? ClientPublicKey);
 
 public sealed record DeviceDto(
     Guid Id,

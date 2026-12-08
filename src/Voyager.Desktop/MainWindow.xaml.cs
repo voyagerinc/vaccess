@@ -38,6 +38,10 @@ public partial class MainWindow : Window
     private readonly DesktopSettings _desktopSettings;
     private readonly System.Windows.Forms.NotifyIcon _trayIcon;
     private readonly System.Windows.Threading.DispatcherTimer _refreshTimer;
+    private readonly System.Windows.Threading.DispatcherTimer _vpnTimer;
+    private VpnSessionResponse? _vpnSession;
+    private AgentVpnStatus? _vpnStatus;
+    private bool _vpnBusy;
 
     private List<DeviceDto> _cachedDevices = [];
     private AgentStatusSnapshot? _agentStatus;
@@ -74,6 +78,9 @@ public partial class MainWindow : Window
             if (_api.IsSignedIn) await RefreshAllAsync();
         };
 
+        _vpnTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _vpnTimer.Tick += async (_, _) => await VpnTickAsync();
+
         LoadAutoStartCheckbox();
     }
 
@@ -87,6 +94,15 @@ public partial class MainWindow : Window
             return;
         }
         _refreshTimer.Stop();
+        _vpnTimer.Stop();
+        if (_vpnSession is not null)
+        {
+            // Closing the app ends the VPN, so nobody stays connected to the office by accident.
+            var session = _vpnSession;
+            _vpnSession = null;
+            try { Task.Run(async () => { await _pipe.VpnDownAsync(); await _api.EndVpnSessionAsync(session.SessionId); }).Wait(TimeSpan.FromSeconds(15)); }
+            catch { }
+        }
         _standaloneBridge.Dispose();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
@@ -335,6 +351,13 @@ public partial class MainWindow : Window
 
     private async Task ConnectToDeviceAsync(Guid targetId)
     {
+        // Already joined to this office PC by VPN: Remote Desktop goes straight through the tunnel.
+        if (_vpnSession?.GatewayDeviceId == targetId && _vpnStatus?.Connected == true)
+        {
+            LaunchVpnRdp();
+            return;
+        }
+
         var (pipeOk, agentSnap, _) = await _pipe.GetStatusAsync();
         var sourceId = agentSnap?.DeviceId ?? _desktopSettings.ClientDeviceId;
         var resp = await _api.RequestConnectAsync(sourceId, targetId);
@@ -402,6 +425,194 @@ public partial class MainWindow : Window
         {
             ShowBanner($"Failed to launch mstsc.exe: {ex.Message}", true);
         }
+    }
+
+    // ------------------------------------------------------------------ VPN to an office PC
+
+    private async void ConnectVpn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is Guid targetId) await ConnectVpnAsync(targetId);
+    }
+
+    private async Task ConnectVpnAsync(Guid gatewayId)
+    {
+        if (_vpnBusy) return;
+        if (_vpnSession?.GatewayDeviceId == gatewayId)
+        {
+            ShowBanner($"Already connected by VPN to {_vpnSession.GatewayDisplayName}.");
+            return;
+        }
+
+        _vpnBusy = true;
+        try
+        {
+            var (publicKey, keyError) = await _pipe.GetVpnPublicKeyAsync();
+            if (string.IsNullOrWhiteSpace(publicKey))
+            {
+                ShowBanner("VPN needs the Voyager agent service on this PC (installed once, as administrator). " +
+                           "Download \"Voyager client with VPN\" from the portal and run it. " + (keyError ?? ""), true);
+                return;
+            }
+
+            if (_vpnSession is not null) await DisconnectVpnAsync(null);
+
+            var (session, error) = await _api.CreateVpnSessionAsync(gatewayId, publicKey);
+            if (session is null)
+            {
+                ShowBanner($"VPN not allowed: {error}", true);
+                return;
+            }
+
+            _vpnSession = session;
+            _vpnStatus = null;
+            ShowVpnBar($"Connecting VPN to {session.GatewayDisplayName}...",
+                "Setting up the encrypted tunnel. The first time, WireGuard is installed on this PC, which can take a minute.");
+
+            var (status, upError) = await _pipe.VpnUpAsync(session);
+            if (upError is not null)
+            {
+                _vpnSession = null;
+                await _api.EndVpnSessionAsync(session.SessionId);
+                VpnBar.Visibility = Visibility.Collapsed;
+                ShowBanner($"VPN could not start: {upError}", true);
+                return;
+            }
+
+            _vpnStatus = status;
+            UpdateVpnBar();
+            _vpnTimer.Start();
+            ShowTrayBalloon("VPN", $"Connecting to {session.GatewayDisplayName} ({session.GatewayOverlayIp}).");
+        }
+        finally
+        {
+            _vpnBusy = false;
+        }
+    }
+
+    private async Task VpnTickAsync()
+    {
+        var session = _vpnSession;
+        if (session is null || _vpnBusy)
+        {
+            if (session is null) _vpnTimer.Stop();
+            return;
+        }
+
+        // Renew well before the 30-minute session runs out; the office PC picks up the fresh relay token by itself.
+        if (session.ExpiresAt - DateTimeOffset.UtcNow < TimeSpan.FromMinutes(20))
+        {
+            var (renewed, ended) = await _api.RenewVpnSessionAsync(session.SessionId);
+            if (ended)
+            {
+                await DisconnectVpnAsync("The VPN was ended: the session expired or your access to this PC was removed.");
+                return;
+            }
+            if (renewed is not null && _vpnSession?.SessionId == renewed.SessionId)
+            {
+                _vpnSession = renewed;
+                await _pipe.VpnUpAsync(renewed); // same session: the agent only refreshes the relay token
+            }
+        }
+
+        var wasConnected = _vpnStatus?.Connected == true;
+        _vpnStatus = await _pipe.GetVpnStatusAsync();
+        if (_vpnSession is null) return;
+        if (_vpnStatus?.SessionId != _vpnSession.SessionId)
+        {
+            // The agent restarted or the tunnel was removed: bring it back with the same session.
+            var (status, _) = await _pipe.VpnUpAsync(_vpnSession);
+            _vpnStatus = status;
+        }
+        UpdateVpnBar();
+        if (!wasConnected && _vpnStatus?.Connected == true)
+            ShowTrayBalloon("VPN connected", $"{_vpnSession.GatewayDisplayName} is reachable at {_vpnSession.GatewayOverlayIp}.");
+    }
+
+    private void UpdateVpnBar()
+    {
+        var s = _vpnSession;
+        if (s is null)
+        {
+            VpnBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var st = _vpnStatus;
+        var connected = st?.Connected == true;
+        var title = connected
+            ? $"VPN connected to {s.GatewayDisplayName}"
+            : $"VPN to {s.GatewayDisplayName}: {st?.State ?? "connecting"}...";
+        var detail = connected
+            ? $"Office PC {s.GatewayOverlayIp} · this PC {s.ClientAddress} · shared folders: \\\\{s.GatewayOverlayIp}\\ · " +
+              $"received {FormatBytes(st!.BytesReceived)}, sent {FormatBytes(st.BytesSent)}"
+            : st?.Error is { Length: > 0 } err
+                ? err
+                : "Waiting for the office PC to answer (it checks in every few seconds).";
+        ShowVpnBar(title, detail);
+        VpnRdpButton.IsEnabled = connected;
+        VpnShareButton.IsEnabled = connected;
+        VpnBar.BorderBrush = (Brush)FindResource(connected ? "AccentGreen" : "AccentAmber");
+    }
+
+    private void ShowVpnBar(string title, string detail)
+    {
+        VpnTitleText.Text = title;
+        VpnDetailText.Text = detail;
+        VpnBar.Visibility = Visibility.Visible;
+    }
+
+    private static string FormatBytes(long b) => b switch
+    {
+        < 1024 => $"{b} B",
+        < 1024 * 1024 => $"{b / 1024.0:0.#} KB",
+        _ => $"{b / (1024.0 * 1024):0.#} MB"
+    };
+
+    private void VpnRdp_Click(object sender, RoutedEventArgs e) => LaunchVpnRdp();
+
+    private void LaunchVpnRdp()
+    {
+        var s = _vpnSession;
+        if (s is null) return;
+        var target = s.GatewayRdpPort == 3389 ? s.GatewayOverlayIp : $"{s.GatewayOverlayIp}:{s.GatewayRdpPort}";
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = "mstsc.exe", Arguments = $"/v:{target}", UseShellExecute = true });
+            ShowBanner($"Remote Desktop to {s.GatewayDisplayName} over VPN ({target}).");
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"Failed to launch mstsc.exe: {ex.Message}", true);
+        }
+    }
+
+    private void VpnShare_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _vpnSession;
+        if (s is null) return;
+        try
+        {
+            // Lists the office PC's shared folders; Windows asks for that PC's username and password the first time.
+            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $@"\\{s.GatewayOverlayIp}\", UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"Could not open shared folders: {ex.Message}", true);
+        }
+    }
+
+    private async void VpnDisconnect_Click(object sender, RoutedEventArgs e) => await DisconnectVpnAsync("VPN disconnected.");
+
+    private async Task DisconnectVpnAsync(string? message)
+    {
+        var session = _vpnSession;
+        _vpnSession = null;
+        _vpnStatus = null;
+        _vpnTimer.Stop();
+        VpnBar.Visibility = Visibility.Collapsed;
+        if (session is null) return;
+        await _pipe.VpnDownAsync();
+        await _api.EndVpnSessionAsync(session.SessionId);
+        if (message is not null) ShowBanner(message);
     }
 
     private async void RefreshDiagnostics_Click(object sender, RoutedEventArgs e) => await RefreshDiagnosticsAsync();
@@ -484,6 +695,7 @@ public partial class MainWindow : Window
     private async void SignOut_Click(object sender, RoutedEventArgs e)
     {
         _refreshTimer.Stop();
+        await DisconnectVpnAsync(null);
         await _api.LogoutAsync();
         DashboardPanel.Visibility = Visibility.Collapsed;
         LoginPanel.Visibility = Visibility.Visible;

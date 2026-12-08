@@ -848,6 +848,84 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
     }
 
     [Fact]
+    public async Task VpnSession_LaptopToOfficeGateway_Lifecycle()
+    {
+        var admin = factory.CreateClient();
+        var adminEmail = $"vpn_{Guid.NewGuid():N}@corp.test";
+        var reg = await (await admin.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest(adminEmail, "VpnPass!2026", "Vpn Admin", "Corp Vpn"))).Content.ReadFromJsonAsync<AuthResponse>();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reg!.AccessToken);
+        var tok = await (await admin.PostAsJsonAsync("/api/devices/enrollment-tokens",
+            new CreateEnrollmentTokenRequest("Auto", AutoApprove: true, 5, 24))).Content.ReadFromJsonAsync<EnrollmentTokenDto>();
+        var office = await (await admin.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "OFFICE-GW", "Office Gateway", "Windows Server 2022", "1.2.0", "HW-VPN-GW", WireGuardKeyPair.Generate().PublicKeyBase64, tok!.Token)))
+            .Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+        async Task<DeviceHeartbeatResponse> Heartbeat() => (await (await admin.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            office!.DeviceId, office.DeviceSecret, "1.2.0", "Windows Server 2022", null, "192.168.1.70:51820", "NAT", ConnectionType.Relay, 10, 3390)))
+            .Content.ReadFromJsonAsync<DeviceHeartbeatResponse>())!;
+        var first = await Heartbeat();
+        Assert.Empty(first.VpnClients!);
+        Assert.StartsWith("100.96.", first.VpnClientSubnet);
+
+        // Bad key is refused.
+        var bad = await admin.PostAsJsonAsync("/api/vpn/sessions", new VpnSessionRequest(office!.DeviceId, "not-a-key", "LAPTOP-1"));
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        // Admin's laptop connects: gets an address, the gateway's key/IP/RDP port, and a relay token for this session.
+        var laptopKey = WireGuardKeyPair.Generate().PublicKeyBase64;
+        var resp = await admin.PostAsJsonAsync("/api/vpn/sessions", new VpnSessionRequest(office.DeviceId, laptopKey, "LAPTOP-1"));
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var vpn = (await resp.Content.ReadFromJsonAsync<VpnSessionResponse>())!;
+        Assert.StartsWith("100.96.", vpn.ClientAddress);
+        Assert.Equal(office.PrivateOverlayIp, vpn.GatewayOverlayIp);
+        Assert.Equal(3390, vpn.GatewayRdpPort);
+        Assert.Contains($"{office.PrivateOverlayIp}/32", vpn.AllowedIps);
+        Assert.False(string.IsNullOrWhiteSpace(vpn.RelayToken));
+        Assert.False(string.IsNullOrWhiteSpace(vpn.RelayEndpoint));
+
+        // The gateway learns the laptop on its next heartbeat, with the same relay session.
+        var hb = await Heartbeat();
+        var peer = Assert.Single(hb.VpnClients!);
+        Assert.Equal(vpn.SessionId, peer.SessionId);
+        Assert.Equal(laptopKey, peer.ClientPublicKey);
+        Assert.Equal(vpn.ClientAddress, peer.ClientAddress);
+        Assert.Equal(vpn.RelayToken, peer.RelayToken);
+
+        // Reconnecting from the same laptop replaces the session and keeps the address.
+        var again = (await (await admin.PostAsJsonAsync("/api/vpn/sessions", new VpnSessionRequest(office.DeviceId, laptopKey, "LAPTOP-1")))
+            .Content.ReadFromJsonAsync<VpnSessionResponse>())!;
+        Assert.Equal(vpn.ClientAddress, again.ClientAddress);
+        Assert.Equal(again.SessionId, Assert.Single((await Heartbeat()).VpnClients!).SessionId);
+
+        // A second laptop gets a different address; admins see both.
+        var other = (await (await admin.PostAsJsonAsync("/api/vpn/sessions",
+            new VpnSessionRequest(office.DeviceId, WireGuardKeyPair.Generate().PublicKeyBase64, "LAPTOP-2"))).Content.ReadFromJsonAsync<VpnSessionResponse>())!;
+        Assert.NotEqual(again.ClientAddress, other.ClientAddress);
+        Assert.Equal(2, (await admin.GetFromJsonAsync<List<VpnSessionDto>>("/api/vpn/sessions"))!.Count);
+
+        // Renew extends; disconnect removes it from the gateway; renewing an ended session is 410.
+        var renewed = await admin.PostAsync($"/api/vpn/sessions/{again.SessionId}/renew", null);
+        Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/vpn/sessions/{again.SessionId}")).StatusCode);
+        Assert.DoesNotContain((await Heartbeat()).VpnClients!, p => p.SessionId == again.SessionId);
+        Assert.Equal(HttpStatusCode.Gone, (await admin.PostAsync($"/api/vpn/sessions/{again.SessionId}/renew", null)).StatusCode);
+
+        // A standard user without an access policy cannot open a VPN to the office.
+        var staffEmail = $"staff_{Guid.NewGuid():N}@corp.test";
+        var invite = await admin.PostAsJsonAsync("/api/organizations/current/members",
+            new InviteMemberRequest(staffEmail, "Staff User", OrganizationRole.StandardUser, "StaffPass!2026"));
+        invite.EnsureSuccessStatusCode();
+        var staff = factory.CreateClient();
+        var staffAuth = await (await staff.PostAsJsonAsync("/api/auth/login", new LoginRequest(staffEmail, "StaffPass!2026", null)))
+            .Content.ReadFromJsonAsync<AuthResponse>();
+        staff.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffAuth!.AccessToken);
+        var denied = await staff.PostAsJsonAsync("/api/vpn/sessions",
+            new VpnSessionRequest(office.DeviceId, WireGuardKeyPair.Generate().PublicKeyBase64, "STAFF-PC"));
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/vpn/sessions")).StatusCode);
+    }
+
+    [Fact]
     public async Task CustomRdpPort_ReportedByAgent_IsUsedForConnections()
     {
         var client = factory.CreateClient();

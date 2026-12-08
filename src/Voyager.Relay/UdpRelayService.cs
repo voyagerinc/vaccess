@@ -10,6 +10,11 @@ namespace Voyager.Relay;
 /// <summary>
 /// Forwards opaque encrypted WireGuard/tunnel UDP datagrams between authorized peers
 /// without ever decrypting payload bytes.
+///
+/// Protocol: a peer joins a room with <c>VREG|session|device|token</c> (the token must be signed for that
+/// session and name the device) and repeats it as a keepalive. Data is <c>VFWD|session(N)|device(N)|payload</c>
+/// and is accepted only from the address that registered, so nobody can inject packets or redirect a
+/// peer's traffic by knowing the ids. Rooms whose peers stop registering are removed.
 /// </summary>
 public sealed class UdpRelayService(
     RelaySessionStore store,
@@ -24,11 +29,18 @@ public sealed class UdpRelayService(
     {
         using var udp = new UdpClient(_options.UdpListenPort);
         logger.LogInformation("Voyager UDP Relay listening on port {Port}.", _options.UdpListenPort);
+        var nextCleanup = DateTimeOffset.UtcNow.AddMinutes(1);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                if (DateTimeOffset.UtcNow >= nextCleanup)
+                {
+                    RemoveStalePeers(DateTimeOffset.UtcNow.Subtract(StalePeerAfter));
+                    nextCleanup = DateTimeOffset.UtcNow.AddMinutes(1);
+                }
+
                 var received = await udp.ReceiveAsync(stoppingToken);
                 var data = received.Buffer;
                 if (data.Length < 6) continue;
@@ -68,6 +80,13 @@ public sealed class UdpRelayService(
             return;
         }
 
+        if (payload.SessionId != sessionId)
+        {
+            var err = Encoding.UTF8.GetBytes("VERR|SESSION_MISMATCH");
+            await udp.SendAsync(err, remote, ct);
+            return;
+        }
+
         if (deviceId != payload.SourceDeviceId && deviceId != payload.TargetDeviceId)
         {
             var err = Encoding.UTF8.GetBytes("VERR|DEVICE_MISMATCH");
@@ -103,7 +122,9 @@ public sealed class UdpRelayService(
         if (!store.UdpRooms.TryGetValue(sessionId, out var room)) return;
         if (!room.TryGetValue(senderDeviceId, out var senderSlot)) return;
 
-        senderSlot.EndPoint = remote;
+        // Only the registered (token-authenticated) address may send for this device. A peer whose NAT
+        // mapping changed simply registers again from its new address.
+        if (!senderSlot.EndPoint.Equals(remote)) return;
         senderSlot.LastSeenUtc = DateTimeOffset.UtcNow;
 
         var payloadBytes = data.AsMemory(71);
@@ -113,6 +134,21 @@ public sealed class UdpRelayService(
         {
             if (kv.Key == senderDeviceId) continue;
             await udp.SendAsync(payloadBytes, kv.Value.EndPoint, ct);
+        }
+    }
+
+    /// <summary>Peers send VREG at least every 25 s; a peer silent for this long has gone.</summary>
+    internal static readonly TimeSpan StalePeerAfter = TimeSpan.FromMinutes(3);
+
+    internal void RemoveStalePeers(DateTimeOffset olderThan)
+    {
+        foreach (var (sessionId, room) in store.UdpRooms)
+        {
+            foreach (var (deviceId, slot) in room)
+            {
+                if (slot.LastSeenUtc < olderThan) room.TryRemove(deviceId, out _);
+            }
+            if (room.IsEmpty) store.UdpRooms.TryRemove(sessionId, out _);
         }
     }
 }

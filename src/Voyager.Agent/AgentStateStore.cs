@@ -17,6 +17,9 @@ public sealed class PersistedAgentState
     public string PublicKeyBase64 { get; set; } = string.Empty;
     public string EncryptedPrivateKeyBase64 { get; set; } = string.Empty;
     public string EncryptedDeviceSecret { get; set; } = string.Empty;
+    /// <summary>Key this PC uses as a VPN laptop (separate from the device key used when it is an office gateway).</summary>
+    public string VpnPublicKeyBase64 { get; set; } = string.Empty;
+    public string EncryptedVpnPrivateKeyBase64 { get; set; } = string.Empty;
 }
 
 public sealed class AgentStateStore
@@ -92,6 +95,22 @@ public sealed class AgentStateStore
 
     public string GetPrivateKey() => UnprotectString(State.EncryptedPrivateKeyBase64);
     public string GetDeviceSecret() => UnprotectString(State.EncryptedDeviceSecret);
+
+    /// <summary>This PC's VPN key pair, created on first use.</summary>
+    public (string PublicKey, string PrivateKey) GetOrCreateVpnKeyPair()
+    {
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(State.VpnPublicKeyBase64) || string.IsNullOrWhiteSpace(State.EncryptedVpnPrivateKeyBase64))
+            {
+                var kp = WireGuardKeyPair.Generate();
+                State.VpnPublicKeyBase64 = kp.PublicKeyBase64;
+                State.EncryptedVpnPrivateKeyBase64 = ProtectString(kp.PrivateKeyBase64);
+                SaveInternal();
+            }
+            return (State.VpnPublicKeyBase64, UnprotectString(State.EncryptedVpnPrivateKeyBase64));
+        }
+    }
 
     public void UpdateEnrollment(Guid deviceId, Guid orgId, string deviceSecret, string overlayIp, string controlApiUrl)
     {

@@ -21,7 +21,7 @@ RUN dotnet publish src/Voyager.Agent/Voyager.Agent.csproj -c Release -r win-x64 
 RUN dotnet publish src/Voyager.Desktop/Voyager.Desktop.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o /app/win-bundle/publish/desktop --no-restore
 RUN mkdir -p /app/win-bundle/installer && \
     cp installer/*.ps1 /app/win-bundle/installer/ && \
-    cp installer/Install-VoyagerServer.cmd /app/win-bundle/Install-VoyagerServer.cmd &&     cp installer/Uninstall-Voyager.cmd /app/win-bundle/Uninstall-Voyager.cmd &&     mkdir -p /app/uninstaller && cp installer/Uninstall-Voyager.cmd installer/Uninstall-Voyager.ps1 /app/uninstaller/
+    cp installer/Install-VoyagerServer.cmd /app/win-bundle/Install-VoyagerServer.cmd && cp installer/Install-VoyagerClient.cmd /app/win-bundle/Install-VoyagerClient.cmd &&     cp installer/Uninstall-Voyager.cmd /app/win-bundle/Uninstall-Voyager.cmd &&     mkdir -p /app/uninstaller && cp installer/Uninstall-Voyager.cmd installer/Uninstall-Voyager.ps1 /app/uninstaller/
 
 RUN mkdir -p /app/publish/downloads && \
     apt-get update && apt-get install -y --no-install-recommends zip && rm -rf /var/lib/apt/lists/* && \

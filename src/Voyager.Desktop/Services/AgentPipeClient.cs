@@ -41,13 +41,38 @@ public sealed class AgentPipeClient
         return res.Success;
     }
 
-    private static async Task<PipeIpcResponse> SendAsync(string action, string? payloadJson)
+    public async Task<(string? PublicKey, string? Error)> GetVpnPublicKeyAsync()
+    {
+        var res = await SendAsync("GetVpnPublicKey", null);
+        if (!res.Success) return (null, res.Error);
+        using var doc = JsonDocument.Parse(res.PayloadJson ?? "{}");
+        return (doc.RootElement.TryGetProperty("publicKey", out var k) ? k.GetString() : null, null);
+    }
+
+    /// <summary>Bring the VPN up. The first time can take a minute or two (the agent installs WireGuard).</summary>
+    public async Task<(AgentVpnStatus? Status, string? Error)> VpnUpAsync(VpnSessionResponse session)
+    {
+        var res = await SendAsync("VpnUp", JsonSerializer.Serialize(new AgentVpnUpCommand(session)), TimeSpan.FromMinutes(6));
+        var status = string.IsNullOrWhiteSpace(res.PayloadJson) ? null : JsonSerializer.Deserialize<AgentVpnStatus>(res.PayloadJson);
+        return (status, res.Success ? null : res.Error ?? status?.Error ?? "The VPN could not be started.");
+    }
+
+    public async Task VpnDownAsync() => await SendAsync("VpnDown", null, TimeSpan.FromSeconds(60));
+
+    public async Task<AgentVpnStatus?> GetVpnStatusAsync()
+    {
+        var res = await SendAsync("VpnStatus", null);
+        return res.Success && !string.IsNullOrWhiteSpace(res.PayloadJson) ? JsonSerializer.Deserialize<AgentVpnStatus>(res.PayloadJson) : null;
+    }
+
+    private static async Task<PipeIpcResponse> SendAsync(string action, string? payloadJson, TimeSpan? timeout = null)
     {
         try
         {
             await using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await client.ConnectAsync(cts.Token);
+            using var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await client.ConnectAsync(connectCts.Token);
+            using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(10));
 
             await using var writer = new StreamWriter(client, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
             using var reader = new StreamReader(client, Encoding.UTF8, leaveOpen: true);
@@ -59,6 +84,10 @@ public sealed class AgentPipeClient
 
             return JsonSerializer.Deserialize<PipeIpcResponse>(line)
                    ?? new PipeIpcResponse(false, "Malformed IPC response.");
+        }
+        catch (OperationCanceledException)
+        {
+            return new PipeIpcResponse(false, "The Voyager Agent service did not answer in time.");
         }
         catch (TimeoutException)
         {

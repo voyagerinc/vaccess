@@ -1446,6 +1446,14 @@ export default function VoyagerAdminPortal() {
                     Double-click <code>Voyager.Desktop.exe</code>, sign in with the login ID &amp; password you create under{" "}
                     <strong>Users</strong>, and click <strong>Connect via RDP</strong>.
                   </div>
+                  <div className="text-[11px] text-slate-500 border-t border-slate-100 pt-2">
+                    <strong>VPN to the office (shared folders):</strong>{" "}
+                    <a href={`${getApiBase()}/api/downloads/server-setup.zip`} className="text-emerald-700 hover:underline">
+                      Download Voyager client with VPN (.zip)
+                    </a>
+                    , extract it and double-click <code>Install-VoyagerClient.cmd</code> (admin, once). Then click{" "}
+                    <strong>Connect VPN</strong> on an office PC to open <code>\\office-pc-ip\</code> shared folders and Remote Desktop.
+                  </div>
                 </div>
               </div>
 

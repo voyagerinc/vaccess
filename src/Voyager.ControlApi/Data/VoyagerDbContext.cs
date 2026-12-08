@@ -25,6 +25,7 @@ public sealed class VoyagerDbContext(DbContextOptions<VoyagerDbContext> options)
     public DbSet<PlatformSecretEntity> PlatformSecrets => Set<PlatformSecretEntity>();
     public DbSet<SupportTicketEntity> SupportTickets => Set<SupportTicketEntity>();
     public DbSet<SupportMessageEntity> SupportMessages => Set<SupportMessageEntity>();
+    public DbSet<VpnSessionEntity> VpnSessions => Set<VpnSessionEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -92,6 +93,12 @@ public sealed class VoyagerDbContext(DbContextOptions<VoyagerDbContext> options)
         modelBuilder.Entity<SupportMessageEntity>(b =>
         {
             b.HasIndex(m => m.TicketId);
+        });
+
+        modelBuilder.Entity<VpnSessionEntity>(b =>
+        {
+            b.HasIndex(v => v.OrganizationId);
+            b.HasIndex(v => v.GatewayDeviceId);
         });
 
         modelBuilder.Entity<TunnelSessionEntity>(b =>

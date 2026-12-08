@@ -299,3 +299,22 @@ public sealed class SupportMessageEntity
     public string? Action { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
+
+/// <summary>A user's laptop connected by VPN to an office device (the gateway). Short-lived; the app renews it.</summary>
+public sealed class VpnSessionEntity
+{
+    public Guid Id { get; set; }
+    public Guid OrganizationId { get; set; }
+    public Guid UserId { get; set; }
+    public string UserEmail { get; set; } = string.Empty;
+    public Guid GatewayDeviceId { get; set; }
+    /// <summary>Relay identity of the laptop end (the laptop is not an enrolled device).</summary>
+    public Guid ClientPeerId { get; set; }
+    public string ClientPublicKey { get; set; } = string.Empty;
+    public string ClientName { get; set; } = string.Empty;
+    /// <summary>Laptop's VPN address, e.g. 100.96.12.5.</summary>
+    public string ClientAddress { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public bool Revoked { get; set; }
+}

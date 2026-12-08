@@ -15,6 +15,7 @@ public sealed record IpcResponse(bool Success, string? Error, string? PayloadJso
 public sealed class AgentIpcServer(
     AgentWorkerService worker,
     WireGuardTunnelManager tunnelManager,
+    VpnManager vpn,
     ILogger<AgentIpcServer> logger) : BackgroundService
 {
     public const string PipeName = "VoyagerRemoteAccessAgent";
@@ -25,9 +26,10 @@ public sealed class AgentIpcServer(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            NamedPipeServerStream? server = null;
             try
             {
-                await using var server = new NamedPipeServerStream(
+                server = new NamedPipeServerStream(
                     PipeName,
                     PipeDirection.InOut,
                     NamedPipeServerStream.MaxAllowedServerInstances,
@@ -35,19 +37,11 @@ public sealed class AgentIpcServer(
                     PipeOptions.Asynchronous);
 
                 await server.WaitForConnectionAsync(stoppingToken);
-
-                using var reader = new StreamReader(server, Encoding.UTF8, leaveOpen: true);
-                await using var writer = new StreamWriter(server, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
-
-                var line = await reader.ReadLineAsync(stoppingToken);
-                if (string.IsNullOrWhiteSpace(line)) continue;
-
-                var req = JsonSerializer.Deserialize<IpcRequest>(line);
-                var resp = req is null
-                    ? new IpcResponse(false, "Malformed IPC request.")
-                    : await DispatchAsync(req, stoppingToken);
-
-                await writer.WriteLineAsync(JsonSerializer.Serialize(resp));
+                // Each client is served on its own task, so a slow request (e.g. VPN setup installing WireGuard)
+                // doesn't block status checks from the desktop app.
+                var connected = server;
+                server = null;
+                _ = Task.Run(() => HandleClientAsync(connected, stoppingToken), CancellationToken.None);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -56,6 +50,36 @@ public sealed class AgentIpcServer(
             catch (Exception ex)
             {
                 logger.LogDebug(ex, "IPC pipe iteration error.");
+            }
+            finally
+            {
+                if (server is not null) await server.DisposeAsync();
+            }
+        }
+    }
+
+    private async Task HandleClientAsync(NamedPipeServerStream server, CancellationToken stoppingToken)
+    {
+        await using (server)
+        {
+            try
+            {
+                using var reader = new StreamReader(server, Encoding.UTF8, leaveOpen: true);
+                await using var writer = new StreamWriter(server, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
+
+                var line = await reader.ReadLineAsync(stoppingToken);
+                if (string.IsNullOrWhiteSpace(line)) return;
+
+                var req = JsonSerializer.Deserialize<IpcRequest>(line);
+                var resp = req is null
+                    ? new IpcResponse(false, "Malformed IPC request.")
+                    : await DispatchAsync(req, stoppingToken);
+
+                await writer.WriteLineAsync(JsonSerializer.Serialize(resp));
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "IPC client error.");
             }
         }
     }
@@ -90,6 +114,22 @@ public sealed class AgentIpcServer(
                 worker.AddLog("Disconnected all active tunnels.");
                 return new IpcResponse(true, null);
             }
+            case "GetVpnPublicKey":
+                return new IpcResponse(true, null, JsonSerializer.Serialize(new { publicKey = vpn.GetClientPublicKey() }));
+            case "VpnUp":
+            {
+                var cmd = JsonSerializer.Deserialize<AgentVpnUpCommand>(req.PayloadJson ?? "");
+                if (cmd?.Session is null) return new IpcResponse(false, "Invalid VPN command.");
+                var status = await vpn.UpAsync(cmd.Session, ct);
+                return new IpcResponse(status.State != "Failed", status.Error, JsonSerializer.Serialize(status));
+            }
+            case "VpnDown":
+            {
+                await vpn.DownAsync(ct);
+                return new IpcResponse(true, null, JsonSerializer.Serialize(vpn.GetStatus()));
+            }
+            case "VpnStatus":
+                return new IpcResponse(true, null, JsonSerializer.Serialize(vpn.GetStatus()));
             default:
                 return new IpcResponse(false, $"Unknown action '{req.Action}'.");
         }

@@ -121,6 +121,50 @@ public sealed class ControlApiClient
                ?? new ConnectDeviceResponse(Guid.Empty, false, "Malformed response.", null, null, null, null, null, ConnectionType.None);
     }
 
+    // ------------------------------------------------------------ VPN to an office PC
+    public async Task<(VpnSessionResponse? Session, string? Error)> CreateVpnSessionAsync(Guid gatewayDeviceId, string clientPublicKey)
+    {
+        try
+        {
+            using var req = CreateRequest(HttpMethod.Post, "/api/vpn/sessions");
+            req.Content = JsonContent.Create(new VpnSessionRequest(gatewayDeviceId, clientPublicKey, Environment.MachineName));
+            using var resp = await _http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return (null, await ReadErrorAsync(resp));
+            return (await resp.Content.ReadFromJsonAsync<VpnSessionResponse>(JsonOpts), null);
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    /// <summary>Keeps the VPN session alive. Ended = the session is over or access was removed (HTTP 410).</summary>
+    public async Task<(VpnSessionResponse? Session, bool Ended)> RenewVpnSessionAsync(Guid sessionId)
+    {
+        try
+        {
+            using var req = CreateRequest(HttpMethod.Post, $"/api/vpn/sessions/{sessionId}/renew");
+            using var resp = await _http.SendAsync(req);
+            if ((int)resp.StatusCode == 410) return (null, true);
+            if (!resp.IsSuccessStatusCode) return (null, false);
+            return (await resp.Content.ReadFromJsonAsync<VpnSessionResponse>(JsonOpts), false);
+        }
+        catch
+        {
+            return (null, false); // offline for a moment: try again on the next tick
+        }
+    }
+
+    public async Task EndVpnSessionAsync(Guid sessionId)
+    {
+        try
+        {
+            using var req = CreateRequest(HttpMethod.Delete, $"/api/vpn/sessions/{sessionId}");
+            using var resp = await _http.SendAsync(req);
+        }
+        catch { }
+    }
+
     public async Task<string> ExportDiagnosticsJsonAsync()
     {
         using var req = CreateRequest(HttpMethod.Get, "/api/audit/diagnostics-export");
