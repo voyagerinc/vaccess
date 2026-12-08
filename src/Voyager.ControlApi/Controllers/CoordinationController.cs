@@ -96,7 +96,7 @@ public sealed class CoordinationController(
             RelayEndpoint = relayUdp,
             RelayWebSocketEndpoint = relayWs,
             RelayToken = relayToken,
-            TargetRdpPort = 3389,
+            TargetRdpPort = target.RdpPort ?? 3389,
             DeliveredToHost = false,
             CreatedAt = DateTimeOffset.UtcNow,
             ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5)
@@ -136,6 +136,6 @@ public sealed class CoordinationController(
             relayWs,
             relayToken,
             recommendedPath,
-            3389));
+            target.RdpPort ?? 3389));
     }
 }

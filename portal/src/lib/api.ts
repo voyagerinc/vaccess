@@ -91,6 +91,8 @@ export interface DeviceDto {
   agentVersion: string;
   status: number;
   privateOverlayIp: string;
+  /** Port Windows Remote Desktop listens on at this device (reported by the agent). */
+  rdpPort?: number;
   wireGuardPublicKey: string;
   publicEndpoint?: string;
   localEndpoint?: string;

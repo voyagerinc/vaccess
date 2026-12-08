@@ -141,7 +141,9 @@ public sealed record DeviceHeartbeatRequest(
     string? LocalEndpoint,
     string? NatType,
     ConnectionType ActiveConnectionType,
-    int? LatencyMs
+    int? LatencyMs,
+    /// <summary>Port Windows Remote Desktop listens on at this device (null from agents older than 1.2).</summary>
+    int? RdpPort = null
 );
 
 public sealed record PendingTunnelInstruction(
@@ -212,7 +214,8 @@ public sealed record DeviceDto(
     int? LatencyMs,
     DateTimeOffset? LastSeen,
     DateTimeOffset CreatedAt,
-    List<string> Tags
+    List<string> Tags,
+    int RdpPort = 3389
 );
 
 public sealed record UpdateDeviceRequest(

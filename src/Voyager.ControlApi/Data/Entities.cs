@@ -79,6 +79,8 @@ public sealed class DeviceEntity
     /// <summary>Last update version offered to this device and when (prevents re-offering every heartbeat after a failed update).</summary>
     public string? UpdateOfferedVersion { get; set; }
     public DateTimeOffset? UpdateOfferedAt { get; set; }
+    /// <summary>Remote Desktop port reported by the agent (null = not reported yet, use 3389).</summary>
+    public int? RdpPort { get; set; }
 }
 
 public sealed class DeviceIdentityEntity

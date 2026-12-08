@@ -130,6 +130,22 @@ public sealed class AgentWorkerService(
         }
     }
 
+    /// <summary>Port Windows Remote Desktop listens on (changed per server by admins or the RDP Server Manager).</summary>
+    private static int? ReadRdpPort()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp");
+            return key?.GetValue("PortNumber") is int port && port is >= 1 and <= 65535 ? port : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private async Task SendHeartbeatAsync(Guid deviceId, string controlApiUrl, CancellationToken ct)
     {
         var localIp = GetPrimaryLanIp();
@@ -142,7 +158,8 @@ public sealed class AgentWorkerService(
             localIp is not null ? $"{localIp}:51820" : null,
             DetectLocalNatLabel(),
             tunnelManager.GetActiveTunnels().FirstOrDefault()?.ConnectionType ?? ConnectionType.None,
-            tunnelManager.GetActiveTunnels().FirstOrDefault()?.LatencyMs);
+            tunnelManager.GetActiveTunnels().FirstOrDefault()?.LatencyMs,
+            ReadRdpPort());
 
         var url = $"{controlApiUrl.TrimEnd('/')}/api/devices/heartbeat";
         using var resp = await httpClient.PostAsJsonAsync(url, req, ct);

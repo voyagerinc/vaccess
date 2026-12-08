@@ -848,6 +848,45 @@ public sealed class ControlPlaneIntegrationTests(VoyagerApiFactory factory) : IC
     }
 
     [Fact]
+    public async Task CustomRdpPort_ReportedByAgent_IsUsedForConnections()
+    {
+        var client = factory.CreateClient();
+        var reg = await (await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest($"port_{Guid.NewGuid():N}@corp.test", "PortPass!2026", "Port Admin", "Corp Port"))).Content.ReadFromJsonAsync<AuthResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reg!.AccessToken);
+        var tok = await (await client.PostAsJsonAsync("/api/devices/enrollment-tokens",
+            new CreateEnrollmentTokenRequest("Auto", AutoApprove: true, 5, 24))).Content.ReadFromJsonAsync<EnrollmentTokenDto>();
+        var host = await (await client.PostAsJsonAsync("/api/devices/enroll", new DeviceEnrollRequest(
+            "OFFICE-PORT", "Office Server", "Windows Server 2022", "1.0.0", "HW-PORT-1", WireGuardKeyPair.Generate().PublicKeyBase64, tok!.Token)))
+            .Content.ReadFromJsonAsync<DeviceEnrollResponse>();
+
+        // Before the agent reports a port, 3389 is used.
+        var first = await (await client.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.NewGuid(), host!.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.Equal(3389, first!.TargetRdpPort);
+
+        // The agent reports RDP on 3390: the device list shows it and new connections use it end to end.
+        await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            host.DeviceId, host.DeviceSecret, "1.1.0", "Windows Server 2022", null, "192.168.1.60:51820", "NAT", ConnectionType.Relay, 10, 3390));
+        var devices = await client.GetFromJsonAsync<List<DeviceDto>>("/api/devices");
+        Assert.Equal(3390, devices!.Single(d => d.Id == host.DeviceId).RdpPort);
+
+        var conn = await (await client.PostAsJsonAsync("/api/coordination/connect",
+            new ConnectDeviceRequest(Guid.NewGuid(), host.DeviceId))).Content.ReadFromJsonAsync<ConnectDeviceResponse>();
+        Assert.Equal(3390, conn!.TargetRdpPort);
+        var hb = await (await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            host.DeviceId, host.DeviceSecret, "1.1.0", "Windows Server 2022", null, "192.168.1.60:51820", "NAT", ConnectionType.Relay, 10, 3390)))
+            .Content.ReadFromJsonAsync<DeviceHeartbeatResponse>();
+        Assert.Contains(hb!.PendingTunnels!, p => p.SessionId == conn.ConnectionSessionId && p.TargetRdpPort == 3390);
+
+        // An older agent that doesn't report a port keeps the last known one.
+        await client.PostAsJsonAsync("/api/devices/heartbeat", new DeviceHeartbeatRequest(
+            host.DeviceId, host.DeviceSecret, "1.0.0", "Windows Server 2022", null, "192.168.1.60:51820", "NAT", ConnectionType.Relay, 10));
+        devices = await client.GetFromJsonAsync<List<DeviceDto>>("/api/devices");
+        Assert.Equal(3390, devices!.Single(d => d.Id == host.DeviceId).RdpPort);
+    }
+
+    [Fact]
     public async Task RdpServerManager_GitHubActionsPublishesWithReleaseToken()
     {
         var vendor = factory.CreateClient();

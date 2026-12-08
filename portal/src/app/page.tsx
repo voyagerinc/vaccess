@@ -1561,7 +1561,10 @@ export default function VoyagerAdminPortal() {
                       <td className="p-3">
                         <StatusBadge status={d.status} />
                       </td>
-                      <td className="p-3 font-mono text-sky-700">{d.privateOverlayIp}</td>
+                      <td className="p-3 font-mono text-sky-700">
+                        {d.privateOverlayIp}
+                        <div className="text-[11px] font-sans text-slate-500">RDP port {d.rdpPort ?? 3389}</div>
+                      </td>
                       <td className="p-3">{CONNECTION_TYPE_LABELS[d.connectionType]}</td>
                       <td className="p-3 text-slate-500">
                         {d.osVersion} · v{d.agentVersion}

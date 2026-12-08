@@ -236,6 +236,7 @@ public sealed class DevicesController(
         device.NatType = request.NatType;
         device.ConnectionType = request.ActiveConnectionType;
         device.LatencyMs = request.LatencyMs;
+        if (request.RdpPort is >= 1 and <= 65535) device.RdpPort = request.RdpPort;
         device.LastSeen = DateTimeOffset.UtcNow;
 
         if (device.Status is DeviceStatus.Approved or DeviceStatus.Offline or DeviceStatus.Error)
@@ -551,6 +552,6 @@ public sealed class DevicesController(
             d.Id, d.OrganizationId, orgName, d.Hostname, d.DisplayName,
             d.OsVersion, d.AgentVersion, d.Status, d.PrivateOverlayIp,
             publicKey, d.PublicEndpoint, d.LocalEndpoint, d.NatType,
-            d.ConnectionType, d.LatencyMs, d.LastSeen, d.CreatedAt, tags);
+            d.ConnectionType, d.LatencyMs, d.LastSeen, d.CreatedAt, tags, d.RdpPort ?? 3389);
     }
 }
